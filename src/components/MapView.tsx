@@ -159,7 +159,7 @@ export default function MapView({
         id: "lyr-transit-bg",
         type: "line",
         source: "src-transit",
-        filter: ["!=", ["get", "isWalk"], true],
+        filter: ["!", ["has", "isWalk"]],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": ["coalesce", ["get", "lineColor"], "#ffffff"],
@@ -171,7 +171,7 @@ export default function MapView({
         id: "lyr-transit",
         type: "line",
         source: "src-transit",
-        filter: ["!=", ["get", "isWalk"], true],
+        filter: ["!", ["has", "isWalk"]],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": ["coalesce", ["get", "lineColor"], "#00aeef"],
@@ -184,13 +184,13 @@ export default function MapView({
         id: "lyr-walk",
         type: "line",
         source: "src-transit",
-        filter: ["==", ["get", "isWalk"], true],
+        filter: ["has", "isWalk"],
         layout: { "line-cap": "butt", "line-join": "round" },
         paint: {
-          "line-color": "#b0b8c8",
-          "line-width": 2.5,
-          "line-opacity": 0.8,
-          "line-dasharray": [3, 3],
+          "line-color": "#c8d0dc",
+          "line-width": 3,
+          "line-opacity": 0.9,
+          "line-dasharray": [4, 3],
         },
       });
 

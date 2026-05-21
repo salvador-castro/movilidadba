@@ -110,14 +110,15 @@ function findTransfer(
 }
 
 /** Merge all feature coordinates into one array, find the closest point to each
- *  station, and return the exact sub-LineString between them. */
+ *  station, slice between them, and snap both endpoints to the exact station
+ *  coordinates so transit and walk segments connect with zero gap. */
 function sliceLineToSegment(
   features: NetLineFeature[],
   staCoords: [number, number],
   stbCoords: [number, number],
 ): [number, number][] {
   const allCoords: [number, number][] = features.flatMap((f) => f.geometry.coordinates);
-  if (allCoords.length < 2) return [];
+  if (allCoords.length < 2) return [staCoords, stbCoords];
   let idxA = 0, distA = Infinity, idxB = 0, distB = Infinity;
   for (let i = 0; i < allCoords.length; i++) {
     const dA = haversineDist(allCoords[i][0], allCoords[i][1], staCoords[0], staCoords[1]);
@@ -125,9 +126,14 @@ function sliceLineToSegment(
     if (dA < distA) { distA = dA; idxA = i; }
     if (dB < distB) { distB = dB; idxB = i; }
   }
+  if (idxA === idxB) return [staCoords, stbCoords];
   const from = Math.min(idxA, idxB);
   const to = Math.max(idxA, idxB);
-  return allCoords.slice(from, to + 1);
+  // Keep real OSM geometry for interior points; snap both ends to exact station coords
+  const inner = allCoords.slice(from + 1, to);
+  return idxA < idxB
+    ? [staCoords, ...inner, stbCoords]
+    : [stbCoords, ...inner, staCoords];
 }
 
 interface Paso {

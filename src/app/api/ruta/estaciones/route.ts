@@ -109,22 +109,25 @@ function findTransfer(
   return bestDist <= 0.45 ? { ta, tb } : null;
 }
 
-/** Keep only network features whose coordinates overlap the bbox of sta→stb. */
+/** Clip each feature's coordinates to the bbox of sta→stb. Features with fewer
+ *  than 2 remaining points are discarded. */
 function clipLinesByBbox(
   features: NetLineFeature[],
   sta: [number, number],
   stb: [number, number],
-  pad = 0.018,
+  pad = 0.010,
 ): NetLineFeature[] {
   const minLng = Math.min(sta[0], stb[0]) - pad;
   const maxLng = Math.max(sta[0], stb[0]) + pad;
   const minLat = Math.min(sta[1], stb[1]) - pad;
   const maxLat = Math.max(sta[1], stb[1]) + pad;
-  return features.filter((f) =>
-    f.geometry.coordinates.some(
+  return features.flatMap((f) => {
+    const clipped = f.geometry.coordinates.filter(
       ([lng, lat]) => lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat,
-    ),
-  );
+    );
+    if (clipped.length < 2) return [];
+    return [{ ...f, geometry: { ...f.geometry, coordinates: clipped } }];
+  });
 }
 
 interface Paso {
@@ -328,23 +331,22 @@ export async function GET(request: NextRequest) {
         const netData = JSON.parse(fs.readFileSync(netFile, "utf8")) as {
           features: NetLineFeature[];
         };
-        // Station linea field is "Mitre , F.C.G.B.M." — extract the first part
+        // Only show the origin station's line to avoid rendering unrelated branches
         const linea2NameA = lineA.split(" , ")[0].trim();
-        const linea2NameB = lineB.split(" , ")[0].trim();
-        const lineNames = [...new Set([linea2NameA, linea2NameB])];
-        const allFeatures = netData.features.filter((f) =>
-          lineNames.includes(f.properties.linea_2 as string),
+        const allFeatures = netData.features.filter(
+          (f) => f.properties.linea_2 === linea2NameA,
         );
         const clipped = clipLinesByBbox(
           allFeatures,
           stA.geometry.coordinates,
           stB.geometry.coordinates,
+          0.020,
         );
         const features = clipped.map((f) => ({
           ...f,
           properties: {
             ...f.properties,
-            lineColor: TREN_NET_COLORS[f.properties.linea_2 as string] ?? "#2dd4bf",
+            lineColor: TREN_NET_COLORS[linea2NameA] ?? "#2dd4bf",
           },
         }));
         if (features.length > 0) {

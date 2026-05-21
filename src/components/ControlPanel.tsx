@@ -13,6 +13,7 @@ interface WalkStep {
   name: string;
   maneuver: string;
   modifier?: string;
+  bearing?: number;
   distance: number;
   duration: number;
 }
@@ -56,8 +57,12 @@ const MODOS_TRANSITO: {
   calcMin: (distKm: number, walkMin: number) => number;
 }[] = [
   {
-    id: "colectivo", emoji: "🚌", label: "Colectivo", layerKey: "colectivos",
-    calcMin: (distKm) => Math.max(8, Math.round(distKm * 4 + 5)),
+    id: "walking", emoji: "🚶", label: "Caminando", layerKey: null,
+    calcMin: (_distKm, walkMin) => walkMin,
+  },
+  {
+    id: "bicicleta", emoji: "🚲", label: "Bicicleta", layerKey: null,
+    calcMin: (_distKm, walkMin) => Math.max(5, Math.round(walkMin / 3)),
   },
   {
     id: "subte", emoji: "🚇", label: "Subte", layerKey: "subte",
@@ -68,16 +73,18 @@ const MODOS_TRANSITO: {
     calcMin: (distKm) => Math.max(20, Math.round(distKm * 1.2 + 15)),
   },
   {
-    id: "walking", emoji: "🚶", label: "Caminando", layerKey: null,
-    calcMin: (_distKm, walkMin) => walkMin,
+    id: "colectivo", emoji: "🚌", label: "Colectivo", layerKey: "colectivos",
+    calcMin: (distKm) => Math.max(8, Math.round(distKm * 4 + 5)),
   },
 ];
 
-async function fetchSugs(text: string): Promise<string[]> {
+interface Sugerencia { label: string; display: string; desc: string }
+
+async function fetchSugs(text: string): Promise<Sugerencia[]> {
   if (text.length < 3) return [];
   try {
     const res = await fetch(`/api/geocoder?sugerencias=${encodeURIComponent(text)}`);
-    const data = await res.json() as { resultados?: string[] };
+    const data = await res.json() as { resultados?: Sugerencia[] };
     return data.resultados ?? [];
   } catch {
     return [];
@@ -96,7 +103,7 @@ async function geocodeAddr(addr: string): Promise<{ lat: number; lng: number } |
 }
 
 function useSugerencias(text: string) {
-  const [items, setItems] = useState<string[]>([]);
+  const [items, setItems] = useState<Sugerencia[]>([]);
   const [show, setShow] = useState(false);
   const lockedRef = useRef(false);
 
@@ -125,17 +132,18 @@ function useSugerencias(text: string) {
   return { items, show, setShow, lock };
 }
 
-function SugDropdown({ items, onSelect }: { items: string[]; onSelect: (s: string) => void }) {
+function SugDropdown({ items, onSelect }: { items: Sugerencia[]; onSelect: (s: string) => void }) {
   if (!items.length) return null;
   return (
     <ul className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-line bg-panel-soft shadow-xl">
       {items.map((s, i) => (
         <li key={i}>
           <button
-            onMouseDown={(e) => { e.preventDefault(); onSelect(s); }}
-            className="w-full px-3 py-2 text-left text-sm text-ink transition hover:bg-accent/10"
+            onMouseDown={(e) => { e.preventDefault(); onSelect(s.label); }}
+            className="w-full px-3 py-2 text-left transition hover:bg-accent/10"
           >
-            {s}
+            <span className="block text-sm font-medium text-ink">{s.display}</span>
+            <span className="block text-xs text-muted">{s.desc}</span>
           </button>
         </li>
       ))}
@@ -143,18 +151,54 @@ function SugDropdown({ items, onSelect }: { items: string[]; onSelect: (s: strin
   );
 }
 
+function dirFromBearing(bearing: number): string {
+  const dirs = ["norte", "noreste", "este", "sudeste", "sur", "suroeste", "oeste", "noroeste"];
+  return dirs[Math.round(bearing / 45) % 8];
+}
+
 function maneuverIcon(type: string, modifier?: string): string {
-  if (type === "depart") return "🚶";
+  if (type === "depart") return "▶";
   if (type === "arrive") return "📍";
-  if (modifier === "left" || modifier === "sharp left" || modifier === "slight left") return "↰";
-  if (modifier === "right" || modifier === "sharp right" || modifier === "slight right") return "↱";
+  if (modifier === "left" || modifier === "sharp left") return "↰";
+  if (modifier === "slight left") return "↖";
+  if (modifier === "right" || modifier === "sharp right") return "↱";
+  if (modifier === "slight right") return "↗";
   return "↑";
+}
+
+function textoStep(maneuver: string, modifier?: string, name?: string, bearing?: number): string {
+  const calle = name || "";
+  switch (maneuver) {
+    case "depart": {
+      const dir = bearing !== undefined ? ` hacia el ${dirFromBearing(bearing)}` : "";
+      return `Diríjase${dir}${calle ? ` por ${calle}` : ""}`;
+    }
+    case "arrive":
+      return "Llegar al destino";
+    case "roundabout":
+    case "rotary":
+      return `Ingresar a la rotonda${calle ? ` — ${calle}` : ""}`;
+  }
+  const mod = modifier ?? "";
+  if (mod === "sharp left" || mod === "left") return `Gire a la izquierda${calle ? ` hacia ${calle}` : ""}`;
+  if (mod === "slight left") return `Gire levemente a la izquierda${calle ? ` hacia ${calle}` : ""}`;
+  if (mod === "sharp right" || mod === "right") return `Gire a la derecha${calle ? ` hacia ${calle}` : ""}`;
+  if (mod === "slight right") return `Gire levemente a la derecha${calle ? ` hacia ${calle}` : ""}`;
+  if (mod === "uturn") return "Dar vuelta";
+  return calle ? `Continúe por ${calle}` : "Continuar";
+}
+
+function distStr(m: number): string {
+  if (m < 50) return "";
+  if (m < 1000) return `${Math.round(m)} m`;
+  return `${(m / 1000).toFixed(2).replace(/\.?0+$/, "")} km`;
 }
 
 interface Paso {
   icono: string;
   texto: string;
   duracion: number;
+  distancia?: string;
 }
 
 function generarPasos(
@@ -163,18 +207,15 @@ function generarPasos(
   walkMin: number,
   walkSteps: WalkStep[],
 ): Paso[] {
-  if (modoId === "walking") {
-    return walkSteps.map((s) => {
-      const icono = maneuverIcon(s.maneuver, s.modifier);
-      const distStr =
-        s.distance < 50
-          ? ""
-          : s.distance < 1000
-            ? ` · ${Math.round(s.distance)}m`
-            : ` · ${(s.distance / 1000).toFixed(1)}km`;
-      const nombre = s.name || (s.maneuver === "arrive" ? "Llegada" : "Continuar");
-      return { icono, texto: `${nombre}${distStr}`, duracion: Math.round(s.duration / 60) };
-    });
+  if (modoId === "walking" || modoId === "bicicleta") {
+    return walkSteps
+      .filter((s) => s.distance > 1 || s.maneuver === "arrive")
+      .map((s) => ({
+        icono: maneuverIcon(s.maneuver, s.modifier),
+        texto: textoStep(s.maneuver, s.modifier, s.name, s.bearing),
+        duracion: Math.round(s.duration / 60),
+        distancia: distStr(s.distance),
+      }));
   }
 
   const walkToStation = Math.max(2, Math.round(walkMin * 0.35));
@@ -243,9 +284,7 @@ export default function ControlPanel({
     walkMin: number;
     steps: WalkStep[];
   } | null>(null);
-  const [transitSteps, setTransitSteps] = useState<
-    { icono: string; texto: string; duracion: number }[] | null
-  >(null);
+  const [transitSteps, setTransitSteps] = useState<Paso[] | null>(null);
   const [fetchingTransit, setFetchingTransit] = useState(false);
   const sugA = useSugerencias(textA);
   const sugB = useSugerencias(textB);
@@ -396,7 +435,8 @@ export default function ControlPanel({
   }, [coordsA, coordsB]);
 
   const MODO_COLORS: Record<string, string> = {
-    walking: "#e2e8f0",
+    walking: "#e91e63",
+    bicicleta: "#22c55e",
     subte: "#00aeef",
     colectivo: "#ff7a00",
     tren: "#2dd4bf",
@@ -423,6 +463,94 @@ export default function ControlPanel({
           setTransitSteps(data.steps ?? null);
           if (data.transitGeo) onSetTransitGeo(data.transitGeo);
         }
+      } catch {
+        /* silent */
+      } finally {
+        setFetchingTransit(false);
+      }
+    }
+
+    if (modo.id === "bicicleta" && coordsA && coordsB) {
+      setFetchingTransit(true);
+      try {
+        const res = await fetch(
+          `/api/ruta?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}&mode=bike`,
+        );
+        if (res.ok) {
+          const data = (await res.json()) as {
+            geometry?: RouteGeometry;
+            steps?: WalkStep[];
+          };
+          if (data.geometry) {
+            onSetTransitGeo({
+              type: "FeatureCollection",
+              features: [{ type: "Feature", geometry: data.geometry, properties: { lineColor: "#22c55e" } }],
+            });
+          }
+          if (data.steps) {
+            setTransitSteps(
+              data.steps
+                .filter((s) => s.distance > 1 || s.maneuver === "arrive")
+                .map((s) => ({
+                  icono: maneuverIcon(s.maneuver, s.modifier),
+                  texto: textoStep(s.maneuver, s.modifier, s.name, s.bearing),
+                  duracion: Math.round(s.duration / 60),
+                  distancia: distStr(s.distance),
+                })),
+            );
+          }
+        }
+      } catch {
+        /* silent */
+      } finally {
+        setFetchingTransit(false);
+      }
+    }
+
+    if (modo.id === "colectivo" && coordsA && coordsB) {
+      setFetchingTransit(true);
+      try {
+        const [routeRes, sugsRes] = await Promise.all([
+          fetch(
+            `/api/ruta?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}&mode=driving`,
+          ),
+          fetch(
+            `/api/ruta/colectivo?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}`,
+          ),
+        ]);
+
+        if (routeRes.ok) {
+          const routeData = (await routeRes.json()) as { geometry?: RouteGeometry };
+          if (routeData.geometry) {
+            onSetTransitGeo({
+              type: "FeatureCollection",
+              features: [
+                { type: "Feature", geometry: routeData.geometry, properties: { lineColor: "#ff7a00" } },
+              ],
+            });
+          }
+        }
+
+        const sugsData = sugsRes.ok
+          ? ((await sugsRes.json()) as { suggestions?: { linea: string }[] })
+          : null;
+        const sugs = sugsData?.suggestions ?? [];
+        const lineaLabel =
+          sugs.length > 0
+            ? sugs.slice(0, 3).map((s) => `Línea ${s.linea}`).join(" / ")
+            : null;
+
+        const distKm = routeInfo?.distKm ?? 1;
+        const walkMin = routeInfo?.walkMin ?? 10;
+        const walkToStop = Math.max(2, Math.round(walkMin * 0.25));
+        const walkFromStop = Math.max(1, Math.round(walkMin * 0.15));
+        const transitMin = Math.max(3, Math.round(distKm * 4));
+
+        setTransitSteps([
+          { icono: "🚶", texto: `Caminar ~${walkToStop} min hasta la parada`, duracion: walkToStop },
+          { icono: "🚌", texto: lineaLabel ? `Tomar ${lineaLabel}` : "Tomar colectivo", duracion: transitMin },
+          { icono: "🚶", texto: `Caminar ~${walkFromStop} min hasta el destino`, duracion: walkFromStop },
+        ]);
       } catch {
         /* silent */
       } finally {
@@ -711,13 +839,13 @@ export default function ControlPanel({
                           generarPasos(modoSel, routeInfo.distKm, routeInfo.walkMin, routeInfo.steps)
                         ).map((p, i) => (
                           <div key={i} className="flex items-start gap-2">
-                            <span className="mt-0.5 shrink-0 text-base leading-none">{p.icono}</span>
+                            <span className="mt-0.5 shrink-0 text-sm leading-none text-muted">{p.icono}</span>
                             <span className="flex-1 text-xs leading-snug text-ink">{p.texto}</span>
-                            {p.duracion > 0 && (
-                              <span className="shrink-0 text-[10px] font-semibold text-muted">
-                                {p.duracion}m
-                              </span>
-                            )}
+                            {p.distancia ? (
+                              <span className="shrink-0 text-[10px] font-semibold text-muted">{p.distancia}</span>
+                            ) : p.duracion > 0 ? (
+                              <span className="shrink-0 text-[10px] font-semibold text-muted">{p.duracion}m</span>
+                            ) : null}
                           </div>
                         ))}
                       </div>

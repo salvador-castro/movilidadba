@@ -109,6 +109,24 @@ function findTransfer(
   return bestDist <= 0.45 ? { ta, tb } : null;
 }
 
+/** Keep only network features whose coordinates overlap the bbox of sta→stb. */
+function clipLinesByBbox(
+  features: NetLineFeature[],
+  sta: [number, number],
+  stb: [number, number],
+  pad = 0.018,
+): NetLineFeature[] {
+  const minLng = Math.min(sta[0], stb[0]) - pad;
+  const maxLng = Math.max(sta[0], stb[0]) + pad;
+  const minLat = Math.min(sta[1], stb[1]) - pad;
+  const maxLat = Math.max(sta[1], stb[1]) + pad;
+  return features.filter((f) =>
+    f.geometry.coordinates.some(
+      ([lng, lat]) => lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat,
+    ),
+  );
+}
+
 interface Paso {
   icono: string;
   texto: string;
@@ -260,16 +278,50 @@ export async function GET(request: NextRequest) {
         const netData = JSON.parse(fs.readFileSync(netFile, "utf8")) as {
           features: NetLineFeature[];
         };
-        const lineNames = [...new Set([`Linea ${lineA}`, `Linea ${lineB}`])];
-        const features = netData.features
-          .filter((f) => lineNames.includes(f.properties.nombre as string))
-          .map((f) => ({
+
+        const transfer = lineA !== lineB ? findTransfer(stations, lineA, lineB) : null;
+        let features: NetLineFeature[];
+
+        if (lineA === lineB || !transfer) {
+          // Single line — clip between origin and destination stations
+          features = clipLinesByBbox(
+            netData.features.filter((f) => f.properties.nombre === `Linea ${lineA}`),
+            stA.geometry.coordinates,
+            stB.geometry.coordinates,
+          ).map((f) => ({
             ...f,
             properties: {
               ...f.properties,
-              lineColor: SUBTE_NET_COLORS[f.properties.nombre as string] ?? "#00aeef",
+              lineColor: SUBTE_NET_COLORS[`Linea ${lineA}`] ?? "#00aeef",
             },
           }));
+        } else {
+          // Transfer route — clip lineA from origin→transfer, lineB from transfer→destination
+          const featuresA = clipLinesByBbox(
+            netData.features.filter((f) => f.properties.nombre === `Linea ${lineA}`),
+            stA.geometry.coordinates,
+            transfer.ta.geometry.coordinates,
+          ).map((f) => ({
+            ...f,
+            properties: {
+              ...f.properties,
+              lineColor: SUBTE_NET_COLORS[`Linea ${lineA}`] ?? "#00aeef",
+            },
+          }));
+          const featuresB = clipLinesByBbox(
+            netData.features.filter((f) => f.properties.nombre === `Linea ${lineB}`),
+            transfer.tb.geometry.coordinates,
+            stB.geometry.coordinates,
+          ).map((f) => ({
+            ...f,
+            properties: {
+              ...f.properties,
+              lineColor: SUBTE_NET_COLORS[`Linea ${lineB}`] ?? "#00aeef",
+            },
+          }));
+          features = [...featuresA, ...featuresB];
+        }
+
         transitGeo = { type: "FeatureCollection", features };
       } else if (mode === "trenes") {
         const netFile = path.join(ds, "trenes", "red-de-ferrocarril.geojson");
@@ -277,17 +329,27 @@ export async function GET(request: NextRequest) {
           features: NetLineFeature[];
         };
         // Station linea field is "Mitre , F.C.G.B.M." — extract the first part
-        const linea2Name = lineA.split(" , ")[0].trim();
-        const features = netData.features
-          .filter((f) => f.properties.linea_2 === linea2Name)
-          .map((f) => ({
-            ...f,
-            properties: {
-              ...f.properties,
-              lineColor: TREN_NET_COLORS[linea2Name] ?? "#2dd4bf",
-            },
-          }));
-        transitGeo = { type: "FeatureCollection", features };
+        const linea2NameA = lineA.split(" , ")[0].trim();
+        const linea2NameB = lineB.split(" , ")[0].trim();
+        const lineNames = [...new Set([linea2NameA, linea2NameB])];
+        const allFeatures = netData.features.filter((f) =>
+          lineNames.includes(f.properties.linea_2 as string),
+        );
+        const clipped = clipLinesByBbox(
+          allFeatures,
+          stA.geometry.coordinates,
+          stB.geometry.coordinates,
+        );
+        const features = clipped.map((f) => ({
+          ...f,
+          properties: {
+            ...f.properties,
+            lineColor: TREN_NET_COLORS[f.properties.linea_2 as string] ?? "#2dd4bf",
+          },
+        }));
+        if (features.length > 0) {
+          transitGeo = { type: "FeatureCollection", features };
+        }
       }
     } catch {
       // transitGeo stays null, steps still returned

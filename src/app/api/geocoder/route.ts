@@ -51,7 +51,13 @@ export async function GET(request: NextRequest) {
       };
       const resultados = (data.direccionesNormalizadas ?? [])
         .filter((d) => d.cod_partido === "caba" && d.direccion)
-        .map((d) => d.direccion as string)
+        .map((d) => {
+          const dir = d.direccion as string;
+          // "CASEROS AV. 2714, CABA" → label: full string, display: address part, desc: "Ciudad Autónoma de Buenos Aires"
+          const lastComma = dir.lastIndexOf(",");
+          const display = lastComma > 0 ? dir.slice(0, lastComma).trim() : dir;
+          return { label: dir, display, desc: "Ciudad Autónoma de Buenos Aires" };
+        })
         .slice(0, 5);
       return NextResponse.json({ resultados });
     }

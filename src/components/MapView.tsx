@@ -159,6 +159,7 @@ export default function MapView({
         id: "lyr-transit-bg",
         type: "line",
         source: "src-transit",
+        filter: ["!=", ["get", "isWalk"], true],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": ["coalesce", ["get", "lineColor"], "#ffffff"],
@@ -170,11 +171,26 @@ export default function MapView({
         id: "lyr-transit",
         type: "line",
         source: "src-transit",
+        filter: ["!=", ["get", "isWalk"], true],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": ["coalesce", ["get", "lineColor"], "#00aeef"],
           "line-width": 5,
           "line-opacity": 0.9,
+        },
+      });
+      // Walking segments — dashed overlay
+      map.addLayer({
+        id: "lyr-walk",
+        type: "line",
+        source: "src-transit",
+        filter: ["==", ["get", "isWalk"], true],
+        layout: { "line-cap": "butt", "line-join": "round" },
+        paint: {
+          "line-color": "#b0b8c8",
+          "line-width": 2.5,
+          "line-opacity": 0.8,
+          "line-dasharray": [3, 3],
         },
       });
 
@@ -654,6 +670,20 @@ export default function MapView({
       if (firstPoint) {
         map.moveLayer("lyr-transit-bg", firstPoint);
         map.moveLayer("lyr-transit", firstPoint);
+        if (map.getLayer("lyr-walk")) map.moveLayer("lyr-walk", firstPoint);
+      }
+    }
+
+    // Fit the viewport to the exact visible geometry
+    if (transitGeo && transitGeo.features.length > 0) {
+      const bounds = new maplibregl.LngLatBounds();
+      for (const f of transitGeo.features) {
+        for (const coord of f.geometry.coordinates) {
+          bounds.extend(coord as [number, number]);
+        }
+      }
+      if (!bounds.isEmpty()) {
+        map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 900 });
       }
     }
 

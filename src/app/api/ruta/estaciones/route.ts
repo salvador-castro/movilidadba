@@ -109,25 +109,25 @@ function findTransfer(
   return bestDist <= 0.45 ? { ta, tb } : null;
 }
 
-/** Clip each feature's coordinates to the bbox of sta→stb. Features with fewer
- *  than 2 remaining points are discarded. */
-function clipLinesByBbox(
+/** Merge all feature coordinates into one array, find the closest point to each
+ *  station, and return the exact sub-LineString between them. */
+function sliceLineToSegment(
   features: NetLineFeature[],
-  sta: [number, number],
-  stb: [number, number],
-  pad = 0.010,
-): NetLineFeature[] {
-  const minLng = Math.min(sta[0], stb[0]) - pad;
-  const maxLng = Math.max(sta[0], stb[0]) + pad;
-  const minLat = Math.min(sta[1], stb[1]) - pad;
-  const maxLat = Math.max(sta[1], stb[1]) + pad;
-  return features.flatMap((f) => {
-    const clipped = f.geometry.coordinates.filter(
-      ([lng, lat]) => lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat,
-    );
-    if (clipped.length < 2) return [];
-    return [{ ...f, geometry: { ...f.geometry, coordinates: clipped } }];
-  });
+  staCoords: [number, number],
+  stbCoords: [number, number],
+): [number, number][] {
+  const allCoords: [number, number][] = features.flatMap((f) => f.geometry.coordinates);
+  if (allCoords.length < 2) return [];
+  let idxA = 0, distA = Infinity, idxB = 0, distB = Infinity;
+  for (let i = 0; i < allCoords.length; i++) {
+    const dA = haversineDist(allCoords[i][0], allCoords[i][1], staCoords[0], staCoords[1]);
+    const dB = haversineDist(allCoords[i][0], allCoords[i][1], stbCoords[0], stbCoords[1]);
+    if (dA < distA) { distA = dA; idxA = i; }
+    if (dB < distB) { distB = dB; idxB = i; }
+  }
+  const from = Math.min(idxA, idxB);
+  const to = Math.max(idxA, idxB);
+  return allCoords.slice(from, to + 1);
 }
 
 interface Paso {
@@ -273,86 +273,97 @@ export async function GET(request: NextRequest) {
       duracion: fromMin,
     });
 
-    // Build transit network geometry for the detected lines
+    // Build transit network geometry — exact segment + walking overlays
     let transitGeo: { type: "FeatureCollection"; features: NetLineFeature[] } | null = null;
     try {
+      const geoFeatures: NetLineFeature[] = [];
+
+      // Walking: origin → nearest station
+      geoFeatures.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [[olng, olat], stA.geometry.coordinates] },
+        properties: { isWalk: true },
+      });
+
       if (mode === "subte") {
         const netFile = path.join(ds, "subte", "red_subte.geojson");
-        const netData = JSON.parse(fs.readFileSync(netFile, "utf8")) as {
-          features: NetLineFeature[];
-        };
-
+        const netData = JSON.parse(fs.readFileSync(netFile, "utf8")) as { features: NetLineFeature[] };
         const transfer = lineA !== lineB ? findTransfer(stations, lineA, lineB) : null;
-        let features: NetLineFeature[];
 
         if (lineA === lineB || !transfer) {
-          // Single line — clip between origin and destination stations
-          features = clipLinesByBbox(
+          const coords = sliceLineToSegment(
             netData.features.filter((f) => f.properties.nombre === `Linea ${lineA}`),
             stA.geometry.coordinates,
             stB.geometry.coordinates,
-          ).map((f) => ({
-            ...f,
-            properties: {
-              ...f.properties,
-              lineColor: SUBTE_NET_COLORS[`Linea ${lineA}`] ?? "#00aeef",
-            },
-          }));
+          );
+          if (coords.length >= 2) {
+            geoFeatures.push({
+              type: "Feature",
+              geometry: { type: "LineString", coordinates: coords },
+              properties: { lineColor: SUBTE_NET_COLORS[`Linea ${lineA}`] ?? "#00aeef" },
+            });
+          }
         } else {
-          // Transfer route — clip lineA from origin→transfer, lineB from transfer→destination
-          const featuresA = clipLinesByBbox(
+          const coordsA = sliceLineToSegment(
             netData.features.filter((f) => f.properties.nombre === `Linea ${lineA}`),
             stA.geometry.coordinates,
             transfer.ta.geometry.coordinates,
-          ).map((f) => ({
-            ...f,
-            properties: {
-              ...f.properties,
-              lineColor: SUBTE_NET_COLORS[`Linea ${lineA}`] ?? "#00aeef",
+          );
+          if (coordsA.length >= 2) {
+            geoFeatures.push({
+              type: "Feature",
+              geometry: { type: "LineString", coordinates: coordsA },
+              properties: { lineColor: SUBTE_NET_COLORS[`Linea ${lineA}`] ?? "#00aeef" },
+            });
+          }
+          // Transfer walking connection
+          geoFeatures.push({
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: [transfer.ta.geometry.coordinates, transfer.tb.geometry.coordinates],
             },
-          }));
-          const featuresB = clipLinesByBbox(
+            properties: { isWalk: true },
+          });
+          const coordsB = sliceLineToSegment(
             netData.features.filter((f) => f.properties.nombre === `Linea ${lineB}`),
             transfer.tb.geometry.coordinates,
             stB.geometry.coordinates,
-          ).map((f) => ({
-            ...f,
-            properties: {
-              ...f.properties,
-              lineColor: SUBTE_NET_COLORS[`Linea ${lineB}`] ?? "#00aeef",
-            },
-          }));
-          features = [...featuresA, ...featuresB];
+          );
+          if (coordsB.length >= 2) {
+            geoFeatures.push({
+              type: "Feature",
+              geometry: { type: "LineString", coordinates: coordsB },
+              properties: { lineColor: SUBTE_NET_COLORS[`Linea ${lineB}`] ?? "#00aeef" },
+            });
+          }
         }
-
-        transitGeo = { type: "FeatureCollection", features };
       } else if (mode === "trenes") {
         const netFile = path.join(ds, "trenes", "red-de-ferrocarril.geojson");
-        const netData = JSON.parse(fs.readFileSync(netFile, "utf8")) as {
-          features: NetLineFeature[];
-        };
-        // Only show the origin station's line to avoid rendering unrelated branches
+        const netData = JSON.parse(fs.readFileSync(netFile, "utf8")) as { features: NetLineFeature[] };
         const linea2NameA = lineA.split(" , ")[0].trim();
-        const allFeatures = netData.features.filter(
-          (f) => f.properties.linea_2 === linea2NameA,
-        );
-        const clipped = clipLinesByBbox(
-          allFeatures,
+        const coords = sliceLineToSegment(
+          netData.features.filter((f) => f.properties.linea_2 === linea2NameA),
           stA.geometry.coordinates,
           stB.geometry.coordinates,
-          0.020,
         );
-        const features = clipped.map((f) => ({
-          ...f,
-          properties: {
-            ...f.properties,
-            lineColor: TREN_NET_COLORS[linea2NameA] ?? "#2dd4bf",
-          },
-        }));
-        if (features.length > 0) {
-          transitGeo = { type: "FeatureCollection", features };
+        if (coords.length >= 2) {
+          geoFeatures.push({
+            type: "Feature",
+            geometry: { type: "LineString", coordinates: coords },
+            properties: { lineColor: TREN_NET_COLORS[linea2NameA] ?? "#2dd4bf" },
+          });
         }
       }
+
+      // Walking: nearest station → destination
+      geoFeatures.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [stB.geometry.coordinates, [dlng, dlat]] },
+        properties: { isWalk: true },
+      });
+
+      transitGeo = { type: "FeatureCollection", features: geoFeatures };
     } catch {
       // transitGeo stays null, steps still returned
     }

@@ -474,7 +474,7 @@ export default function ControlPanel({
       setFetchingTransit(true);
       try {
         const res = await fetch(
-          `/api/ruta?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}&mode=bike`,
+          `/api/ruta/bici?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}`,
         );
         if (res.ok) {
           const data = (await res.json()) as {

@@ -22,6 +22,7 @@ export default function SaveFavModal({
   const [address, setAddress] = useState("");
   const [cargandoDir, setCargandoDir] = useState(true);
   const [guardando, setGuardando] = useState(false);
+  const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
 
   // Geocodificacion inversa para sugerir la direccion.
   useEffect(() => {
@@ -41,8 +42,11 @@ export default function SaveFavModal({
   async function submit() {
     if (!label.trim() || guardando) return;
     setGuardando(true);
+    setErrorGuardar(null);
     try {
       await onSave(label.trim(), address.trim());
+    } catch (err) {
+      setErrorGuardar(err instanceof Error ? err.message : "No se pudo guardar el domicilio.");
     } finally {
       setGuardando(false);
     }
@@ -100,6 +104,8 @@ export default function SaveFavModal({
           placeholder="Dirección aproximada"
           className="mt-1 w-full rounded-xl border border-line bg-panel-soft px-3 py-2 text-sm text-ink outline-none focus:border-accent"
         />
+
+        {errorGuardar && <p className="mt-3 text-xs text-red-400">{errorGuardar}</p>}
 
         <div className="mt-5 flex gap-2">
           <button

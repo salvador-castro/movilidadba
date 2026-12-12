@@ -27,7 +27,7 @@ interface Props {
   favoritos: Favorito[];
   onSearch: (direccion: string) => Promise<{ ok: boolean; message?: string }>;
   onFlyTo: (lng: number, lat: number, zoom?: number) => void;
-  onDeleteFav: (id: string) => void;
+  onDeleteFav: (id: string) => Promise<boolean>;
   onStartPlacing: () => void;
   onSignOut: () => void;
   searchResult: { lng: number; lat: number; label: string } | null;
@@ -283,6 +283,20 @@ export default function ControlPanel({
   const [capasAbiertas, setCapasAbiertas] = useState(false);
   const [subteAbierto, setSubteAbierto] = useState(false);
   const [trenAbierto, setTrenAbierto] = useState(false);
+  // Borrado de favoritos en dos pasos (no hay hover en pantallas táctiles)
+  const [favABorrar, setFavABorrar] = useState<string | null>(null);
+  const [favError, setFavError] = useState<string | null>(null);
+
+  async function borrarFavorito(id: string) {
+    if (favABorrar !== id) {
+      setFavABorrar(id);
+      setFavError(null);
+      return;
+    }
+    setFavABorrar(null);
+    const ok = await onDeleteFav(id);
+    if (!ok) setFavError("No se pudo eliminar el domicilio. Probá de nuevo.");
+  }
 
   // Main search
   const [busqueda, setBusqueda] = useState("");
@@ -1059,6 +1073,7 @@ export default function ControlPanel({
                   tenerlos siempre a mano.
                 </p>
               )}
+              {favError && <p className="text-xs text-red-400">{favError}</p>}
               {favoritos.map((f) => (
                 <div
                   key={f.id}
@@ -1074,11 +1089,16 @@ export default function ControlPanel({
                     )}
                   </button>
                   <button
-                    onClick={() => onDeleteFav(f.id)}
-                    aria-label="Eliminar"
-                    className="rounded-lg px-2 py-1 text-muted opacity-0 transition hover:text-red-400 group-hover:opacity-100"
+                    onClick={() => borrarFavorito(f.id)}
+                    onBlur={() => setFavABorrar((cur) => (cur === f.id ? null : cur))}
+                    aria-label={favABorrar === f.id ? `Confirmar eliminar ${f.label}` : `Eliminar ${f.label}`}
+                    className={`shrink-0 rounded-lg px-2 py-1 text-xs transition ${
+                      favABorrar === f.id
+                        ? "bg-red-500/15 font-semibold text-red-400"
+                        : "text-muted hover:text-red-400 md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100"
+                    }`}
                   >
-                    🗑
+                    {favABorrar === f.id ? "¿Eliminar?" : "🗑"}
                   </button>
                 </div>
               ))}

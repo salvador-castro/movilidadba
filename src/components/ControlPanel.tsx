@@ -115,7 +115,7 @@ async function geocodeAddr(addr: string): Promise<{ lat: number; lng: number } |
 }
 
 function useSugerencias(text: string) {
-  const [items, setItems] = useState<Sugerencia[]>([]);
+  const [fetched, setFetched] = useState<Sugerencia[]>([]);
   const [show, setShow] = useState(false);
   const lockedRef = useRef(false);
   const hideGen = useRef(0);
@@ -123,19 +123,15 @@ function useSugerencias(text: string) {
   useEffect(() => {
     if (lockedRef.current) {
       lockedRef.current = false;
-      setItems([]);
       return;
     }
-    if (text.length < 3) {
-      setItems([]);
-      return;
-    }
+    if (text.length < 3) return;
     const gen = hideGen.current;
     const t = setTimeout(async () => {
       const results = await fetchSugs(text);
       // Closed (submit/select) while the request was in flight: don't reopen
       if (gen !== hideGen.current) return;
-      setItems(results);
+      setFetched(results);
       if (results.length > 0) setShow(true);
     }, 300);
     return () => clearTimeout(t);
@@ -143,12 +139,16 @@ function useSugerencias(text: string) {
 
   function lock() {
     lockedRef.current = true;
+    setFetched([]);
   }
 
   function setShowSafe(v: boolean) {
     if (!v) hideGen.current++;
     setShow(v);
   }
+
+  // Derivado en el render (sin setState dentro del efecto)
+  const items = text.length < 3 ? [] : fetched;
 
   return { items, show, setShow: setShowSafe, lock };
 }

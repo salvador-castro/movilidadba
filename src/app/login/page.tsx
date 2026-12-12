@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 
 type Modo = "ingresar" | "registrarse";
+
+/** Aviso cuando /auth/callback redirige con ?error=oauth. */
+function AvisoOauth({ oculto }: { oculto: boolean }) {
+  const params = useSearchParams();
+  if (oculto || params.get("error") !== "oauth") return null;
+  return <p className="text-xs text-red-400">No se pudo completar el ingreso con Google.</p>;
+}
 
 export default function LoginPage() {
   const supabase = useMemo(() => createClient(), []);
@@ -17,17 +24,14 @@ export default function LoginPage() {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("error") === "oauth") {
-      setError("No se pudo completar el ingreso con Google.");
-    }
-  }, []);
+  // El aviso de OAuth se oculta en cuanto el usuario vuelve a intentar
+  const [intentoNuevo, setIntentoNuevo] = useState(false);
 
   async function conEmail(e: React.FormEvent) {
     e.preventDefault();
     if (cargando) return;
     setCargando(true);
+    setIntentoNuevo(true);
     setError(null);
     setAviso(null);
 
@@ -130,6 +134,9 @@ export default function LoginPage() {
             className="w-full rounded-xl border border-line bg-panel-soft px-3 py-2.5 text-sm text-ink outline-none placeholder:text-muted focus:border-accent"
           />
 
+          <Suspense fallback={null}>
+            <AvisoOauth oculto={intentoNuevo || !!error} />
+          </Suspense>
           {error && <p className="text-xs text-red-400">{error}</p>}
           {aviso && <p className="text-xs text-emerald-400">{aviso}</p>}
 

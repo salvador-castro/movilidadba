@@ -223,8 +223,9 @@ export default function MapView({
       if (hits.length === 0) onSelectRef.current(null);
     });
 
+    const timersAlMontar = timers.current;
     return () => {
-      Object.values(timers.current).forEach(clearInterval);
+      Object.values(timersAlMontar).forEach(clearInterval);
       map.remove();
       mapRef.current = null;
     };

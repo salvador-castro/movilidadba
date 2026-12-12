@@ -90,6 +90,16 @@ const MODOS_TRANSITO: {
   },
 ];
 
+/** Distancia en km entre dos puntos (fórmula de haversine). */
+function distanciaKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
 interface Sugerencia { label: string; display: string; desc: string }
 
 async function fetchSugs(text: string): Promise<Sugerencia[]> {
@@ -318,6 +328,32 @@ export default function ControlPanel({
   const [colectivoSel, setColectivoSel] = useState<string | null>(null);
   const sugA = useSugerencias(textA);
   const sugB = useSugerencias(textB);
+  // Cada cálculo recibe un id; las respuestas de cálculos viejos se descartan
+  // y sus requests se cancelan (antes un recálculo se perdía si había otro en vuelo).
+  const calcSeq = useRef(0);
+  const calcAbort = useRef<AbortController | null>(null);
+  const colectivoSeq = useRef(0);
+
+  /** Cancela cálculos en vuelo y borra resultados y geometrías del mapa. */
+  function limpiarResultados() {
+    calcSeq.current++;
+    colectivoSeq.current++;
+    calcAbort.current?.abort();
+    calcAbort.current = null;
+    setCalculando(false);
+    setModosResult(null);
+    setModoSel(null);
+    setRouteInfo(null);
+    setTransitSteps(null);
+    setPlanes({});
+    setWalkGeo(null);
+    setColectivoOps(null);
+    setColectivoSel(null);
+    setFetchingTransit(false);
+    onRouteGeo(null);
+    onSetRouteColor("#00d4ff");
+    onSetTransitGeo(null);
+  }
 
   // Warm the server-side alerts cache so the status panel opens instantly
   useEffect(() => {
@@ -397,41 +433,24 @@ export default function ControlPanel({
     setCoordsB(newB);
     sugA.lock();
     sugB.lock();
-    setModosResult(null);
-    setModoSel(null);
-    setRouteInfo(null);
-    setTransitSteps(null);
-    setPlanes({});
-    setWalkGeo(null);
-    setColectivoOps(null);
-    setColectivoSel(null);
-    setFetchingTransit(false);
-    onRouteGeo(null);
-    onSetRouteColor("#00d4ff");
-    onSetTransitGeo(null);
+    limpiarResultados();
   }
 
   // Keep calcularOpciones in a ref so the useEffect below always calls the latest version
   const calcularOpcionesRef = useRef<() => void>(() => {});
   useEffect(() => {
     calcularOpcionesRef.current = async function calcularOpciones() {
-      if (!coordsA || !coordsB || calculando) return;
+      if (!coordsA || !coordsB) return;
+      limpiarResultados();
+      const id = calcSeq.current;
+      const ctrl = new AbortController();
+      calcAbort.current = ctrl;
       setCalculando(true);
       setRouteErr(null);
-      setModosResult(null);
-      setModoSel(null);
-      setRouteInfo(null);
-      setPlanes({});
-      setWalkGeo(null);
-      setColectivoOps(null);
-      setColectivoSel(null);
-      setTransitSteps(null);
-      onRouteGeo(null);
-      onSetTransitGeo(null);
       const q = `olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}`;
       const getJson = async <T,>(url: string): Promise<T | null> => {
         try {
-          const r = await fetch(url);
+          const r = await fetch(url, { signal: ctrl.signal });
           return r.ok ? ((await r.json()) as T) : null;
         } catch {
           return null;
@@ -447,8 +466,8 @@ export default function ControlPanel({
         };
         type EstRes = { steps?: Paso[]; totalMin?: number; transitGeo?: TransitGeo };
         // All modes in parallel so card times match the step-by-step and selecting is instant
-        const [res, bici, subte, tren, colectivo] = await Promise.all([
-          fetch(`/api/ruta?${q}&mode=foot`),
+        const [data, bici, subte, tren, colectivo] = await Promise.all([
+          getJson<RouteRes>(`/api/ruta?${q}&mode=foot`),
           // USIG's bike router is flaky; fall back to the OSRM bike profile
           getJson<RouteRes>(`/api/ruta/bici?${q}`).then(
             (r) => r ?? getJson<RouteRes>(`/api/ruta?${q}&mode=bike`),
@@ -457,14 +476,20 @@ export default function ControlPanel({
           getJson<EstRes>(`/api/ruta/tren?${q}`),
           getJson<{ opciones?: ColectivoOpcion[] }>(`/api/ruta/colectivo?${q}`),
         ]);
-        const data = (await res.json()) as RouteRes;
-        if (!res.ok || !data.geometry) {
-          setRouteErr(data.error ?? "No se pudo calcular la ruta.");
-        } else {
-          setWalkGeo(data.geometry);
-          const distKm = (data.distance ?? 0) / 1000;
-          const walkMin = Math.round((data.duration ?? 0) / 60);
-          const steps = data.steps ?? [];
+        // Otro cálculo (o una edición del origen/destino) reemplazó a este
+        if (id !== calcSeq.current) return;
+        {
+          // Si la caminata falla, los demás modos siguen siendo válidos: se
+          // estima distancia/tiempo en línea recta para las heurísticas.
+          const walkOk = !!data?.geometry;
+          if (walkOk) setWalkGeo(data!.geometry!);
+          const distKm = walkOk
+            ? (data!.distance ?? 0) / 1000
+            : distanciaKm(coordsA, coordsB) * 1.25;
+          const walkMin = walkOk
+            ? Math.round((data!.duration ?? 0) / 60)
+            : Math.round((distKm / 5) * 60);
+          const steps = walkOk ? data!.steps ?? [] : [];
           setRouteInfo({ distKm, walkMin, steps });
 
           const nuevos: Record<string, { steps: Paso[]; geo: TransitGeo | null }> = {};
@@ -497,8 +522,14 @@ export default function ControlPanel({
           setColectivoOps(ops);
           if (ops.length) minutos.colectivo = ops[0].totalMin;
 
-          // Transit modes without a viable stop/station combination aren't real options
-          const sinRuta = new Set([!subte && "subte", !tren && "tren", !ops.length && "colectivo"]);
+          // Modos sin ruta real no se ofrecen (la bici ya no cae en los pasos de caminata)
+          const sinRuta = new Set([
+            !walkOk && "walking",
+            !nuevos.bicicleta && "bicicleta",
+            !subte && "subte",
+            !tren && "tren",
+            !ops.length && "colectivo",
+          ]);
           const modos = MODOS_TRANSITO.filter((m) => !sinRuta.has(m.id)).map((m) => ({
             id: m.id,
             emoji: m.emoji,
@@ -506,12 +537,16 @@ export default function ControlPanel({
             layerKey: m.layerKey,
             minutos: minutos[m.id] ?? m.calcMin(distKm, walkMin),
           })).sort((a, b) => a.minutos - b.minutos);
-          setModosResult(modos);
+          if (modos.length) setModosResult(modos);
+          else setRouteErr(data?.error ?? "No se pudo calcular la ruta.");
         }
       } catch {
-        setRouteErr("Error de conexión al calcular la ruta.");
+        if (id === calcSeq.current) setRouteErr("Error de conexión al calcular la ruta.");
       } finally {
-        setCalculando(false);
+        if (id === calcSeq.current) {
+          setCalculando(false);
+          calcAbort.current = null;
+        }
       }
     };
   });
@@ -555,6 +590,7 @@ export default function ControlPanel({
 
   async function seleccionarColectivo(op: ColectivoOpcion) {
     if (!coordsA || !coordsB) return;
+    const id = ++colectivoSeq.current;
     setColectivoSel(op.recorrido);
     setTransitSteps(null);
     onSetTransitGeo(null);
@@ -563,15 +599,17 @@ export default function ControlPanel({
       const res = await fetch(
         `/api/ruta/colectivo?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}&recorrido=${op.recorrido}`,
       );
+      if (id !== colectivoSeq.current) return;
       if (res.ok) {
         const data = (await res.json()) as { steps?: Paso[]; transitGeo?: TransitGeo };
+        if (id !== colectivoSeq.current) return;
         setTransitSteps(data.steps ?? null);
         if (data.transitGeo) onSetTransitGeo(data.transitGeo);
       }
     } catch {
       /* silent */
     } finally {
-      setFetchingTransit(false);
+      if (id === colectivoSeq.current) setFetchingTransit(false);
     }
   }
 
@@ -580,19 +618,8 @@ export default function ControlPanel({
     setTextB("");
     setCoordsA(null);
     setCoordsB(null);
-    setModosResult(null);
-    setModoSel(null);
     setRouteErr(null);
-    setRouteInfo(null);
-    setTransitSteps(null);
-    setPlanes({});
-    setWalkGeo(null);
-    setColectivoOps(null);
-    setColectivoSel(null);
-    setFetchingTransit(false);
-    onRouteGeo(null);
-    onSetRouteColor("#00d4ff");
-    onSetTransitGeo(null);
+    limpiarResultados();
   }
 
   return (
@@ -698,9 +725,7 @@ export default function ControlPanel({
                     setTextA(e.target.value);
                     setCoordsA(null);
                     sugA.setShow(true);
-                    setModosResult(null);
-                    setModoSel(null);
-                    setRouteInfo(null);
+                    limpiarResultados();
                   }}
                   onFocus={() => sugA.items.length > 0 && sugA.setShow(true)}
                   onBlur={() => setTimeout(() => sugA.setShow(false), 150)}
@@ -730,9 +755,7 @@ export default function ControlPanel({
                     setTextA(s);
                     sugA.lock();
                     sugA.setShow(false);
-                    setModosResult(null);
-                    setModoSel(null);
-                    setRouteInfo(null);
+                    limpiarResultados();
                     geocodearA(s);
                   }}
                 />
@@ -759,9 +782,7 @@ export default function ControlPanel({
                     setTextB(e.target.value);
                     setCoordsB(null);
                     sugB.setShow(true);
-                    setModosResult(null);
-                    setModoSel(null);
-                    setRouteInfo(null);
+                    limpiarResultados();
                   }}
                   onFocus={() => sugB.items.length > 0 && sugB.setShow(true)}
                   onBlur={() => setTimeout(() => sugB.setShow(false), 150)}
@@ -791,9 +812,7 @@ export default function ControlPanel({
                     setTextB(s);
                     sugB.lock();
                     sugB.setShow(false);
-                    setModosResult(null);
-                    setModoSel(null);
-                    setRouteInfo(null);
+                    limpiarResultados();
                     geocodearB(s);
                   }}
                 />

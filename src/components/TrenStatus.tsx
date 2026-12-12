@@ -9,12 +9,13 @@ interface Alerta {
 }
 
 const LINEAS: { id: string; label: string; color: string }[] = [
+  // Same palette as the map (scripts/build-trenes.py)
   { id: "Mitre", label: "Mitre", color: "#006eb6" },
-  { id: "Sarmiento", label: "Sarmiento", color: "#b8520a" },
-  { id: "SanMartin", label: "San Martín", color: "#2e7d32" },
+  { id: "Sarmiento", label: "Sarmiento", color: "#00a651" },
+  { id: "SanMartin", label: "San Martín", color: "#e85d9a" },
   { id: "BelgranoN", label: "Belgrano Norte", color: "#c62828" },
-  { id: "BelgranoS", label: "Belgrano Sur", color: "#555555" },
-  { id: "Roca", label: "Roca", color: "#880e4f" },
+  { id: "BelgranoS", label: "Belgrano Sur", color: "#8b6a3e" },
+  { id: "Roca", label: "Roca", color: "#00aeef" },
   { id: "Urquiza", label: "Urquiza", color: "#6a1b9a" },
 ];
 
@@ -29,6 +30,7 @@ export default function TrenStatus() {
         const res = await fetch("/api/transporte/trenes");
         if (!res.ok) throw new Error();
         const data = await res.json();
+        if (data.disponible === false) throw new Error();
         if (activo) setAlertas(data.lineas ?? []);
       } catch {
         if (activo) setError(true);

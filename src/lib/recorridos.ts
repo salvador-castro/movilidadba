@@ -1,0 +1,159 @@
+/**
+ * Ruteo sobre recorridos con paradas ordenadas (colectivos y trenes): cada
+ * recorrido es un ramal en un sentido, con su traza y sus paradas en orden.
+ */
+import {
+  footRoute,
+  haversineKm,
+  lineFeature,
+  pathKm,
+  project,
+  sliceBetween,
+  stopFeature,
+  walkFeature,
+  walkMinEstimate,
+  type LngLat,
+  type Paso,
+} from "@/lib/ruteo";
+
+/** Built by scripts/build-colectivos.py and scripts/build-trenes.py */
+export interface Recorrido {
+  id: string;
+  linea: string;
+  ramal: string;
+  destino: string;
+  /** Line color (trains); buses use one color for all */
+  color?: string;
+  coords: LngLat[];
+  /** [lng, lat, name, nearest shape vertex index], in travel order */
+  paradas: [number, number, string, number][];
+}
+
+export interface RecorridoCfg {
+  /** Max walking distance to/from a stop */
+  radiusKm: number;
+  rideMinPerKm: number;
+  waitMin: number;
+}
+
+export interface Plan {
+  r: Recorrido;
+  board: number;
+  alight: number;
+  walkA: number;
+  walkB: number;
+  rideMin: number;
+  total: number;
+}
+
+const stopAt = (r: Recorrido, i: number): LngLat => [r.paradas[i][0], r.paradas[i][1]];
+
+// Project a stop onto the route shape near its precomputed vertex
+function projectStop(r: Recorrido, i: number) {
+  const v = r.paradas[i][3];
+  return project(r.coords, stopAt(r, i), v - 3, v + 3);
+}
+
+/** Fastest boarding/alighting pair on a route-direction, if both ends are walkable. */
+export function bestOn(r: Recorrido, origin: LngLat, dest: LngLat, cfg: RecorridoCfg): Plan | null {
+  const near = (p: LngLat) =>
+    r.paradas
+      .map((s, i) => ({ i, km: haversineKm(p, [s[0], s[1]]) }))
+      .filter((x) => x.km <= cfg.radiusKm);
+  const boards = near(origin);
+  if (!boards.length) return null;
+  const alights = near(dest);
+  let best: Plan | null = null;
+  for (const b of boards) {
+    for (const a of alights) {
+      // Must ride forward along the route
+      if (a.i <= b.i || r.paradas[a.i][3] < r.paradas[b.i][3]) continue;
+      const rideKm = pathKm(r.coords.slice(r.paradas[b.i][3], r.paradas[a.i][3] + 1));
+      const walkA = walkMinEstimate(b.km);
+      const walkB = walkMinEstimate(a.km);
+      const rideMin = Math.max(2, Math.round(rideKm * cfg.rideMinPerKm));
+      const total = walkA + cfg.waitMin + rideMin + walkB;
+      if (!best || total < best.total) {
+        best = { r, board: b.i, alight: a.i, walkA, walkB, rideMin, total };
+      }
+    }
+  }
+  return best;
+}
+
+/** Best plan per line across all its ramales and directions, fastest first. */
+export function bestPerLine(
+  recorridos: Recorrido[],
+  origin: LngLat,
+  dest: LngLat,
+  cfg: RecorridoCfg,
+): Plan[] {
+  const porLinea = new Map<string, Plan>();
+  for (const r of recorridos) {
+    const p = bestOn(r, origin, dest, cfg);
+    if (!p) continue;
+    const prev = porLinea.get(r.linea);
+    if (!prev || p.total < prev.total) porLinea.set(r.linea, p);
+  }
+  return [...porLinea.values()].sort((a, b) => a.total - b.total);
+}
+
+/** Steps + map geometry for a plan, with real street walks at both ends. */
+export async function detalle(
+  p: Plan,
+  origin: LngLat,
+  dest: LngLat,
+  cfg: RecorridoCfg,
+  text: {
+    icono: string;
+    color: string;
+    /** "la parada de" / "la estación" */
+    lugar: string;
+    subida: string;
+    bajada: string;
+    tomar: string;
+    linea?: string;
+  },
+) {
+  const ride = sliceBetween(p.r.coords, projectStop(p.r, p.board), projectStop(p.r, p.alight));
+  const boardAt = ride[0];
+  const alightAt = ride[ride.length - 1];
+  const [walkIn, walkOut] = await Promise.all([footRoute(origin, boardAt), footRoute(alightAt, dest)]);
+  const walkA = walkIn?.min ?? p.walkA;
+  const walkB = walkOut?.min ?? p.walkB;
+
+  const steps: Paso[] = [
+    { icono: "🚶", texto: `Caminar ${walkA} min hasta ${text.lugar} ${text.subida}`, duracion: walkA },
+    {
+      icono: text.icono,
+      texto: text.tomar,
+      duracion: p.rideMin + cfg.waitMin,
+      linea: text.linea,
+      color: text.color,
+    },
+    { icono: "⬇️", texto: `Bajarse en ${text.bajada}`, duracion: 0, color: text.color },
+    { icono: "🚶", texto: `Caminar ${walkB} min hasta el destino`, duracion: walkB },
+  ];
+
+  return {
+    steps,
+    totalMin: p.total - p.walkA - p.walkB + walkA + walkB,
+    transitGeo: {
+      type: "FeatureCollection",
+      features: [
+        walkFeature(walkIn?.coords ?? [origin, boardAt]),
+        lineFeature(ride, { lineColor: text.color }),
+        walkFeature(walkOut?.coords ?? [alightAt, dest]),
+        stopFeature(boardAt, "board", text.subida, text.color),
+        stopFeature(alightAt, "alight", text.bajada, text.color),
+      ],
+    },
+  };
+}
+
+/** Parses and validates ?olng=&olat=&dlng=&dlat= */
+export function parseEnds(sp: URLSearchParams): { origin: LngLat; dest: LngLat } | null {
+  const v = ["olng", "olat", "dlng", "dlat"].map((k) => parseFloat(sp.get(k) ?? ""));
+  if (!v.every(isFinite)) return null;
+  return { origin: [v[0], v[1]], dest: [v[2], v[3]] };
+}

@@ -1,85 +1,96 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { fetchTransporte } from "@/lib/transporte";
+import path from "path";
+import { loadJson } from "@/lib/ruteo";
+import { bestOn, bestPerLine, detalle, parseEnds, type Plan, type Recorrido } from "@/lib/recorridos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
 
-interface Vehiculo {
-  latitude: number;
-  longitude: number;
-  route_short_name: string;
-  trip_headsign: string;
+const BUS_COLOR = "#ff7a00";
+// ~15 km/h average in city traffic, plus expected wait at the stop
+const CFG = { radiusKm: 0.7, rideMinPerKm: 4, waitMin: 8 };
+const MAX_OPCIONES = 6;
+
+function recorridos(): Recorrido[] {
+  return loadJson<{ recorridos: Recorrido[] }>(
+    path.join(process.cwd(), "public", "datasets", "colectivos", "recorridos.json"),
+  ).recorridos;
 }
 
-function haversineDist(lng1: number, lat1: number, lng2: number, lat2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+const titleCase = (s: string) =>
+  s.toLowerCase().replace(/(^|[\s(./-])(\p{L})/gu, (_, sep: string, c: string) => sep + c.toUpperCase());
+
+/** "2787 CASEROS AV." -> "Av. Caseros 2787"; other names just title-cased */
+function nombreParada(raw: string): string {
+  const m = raw.match(/^(\d+)\s+(.+)$/);
+  if (!m) return titleCase(raw);
+  let calle = m[2].trim();
+  const esAv = /\sAV\.?$/i.test(calle);
+  if (esAv) calle = calle.replace(/\sAV\.?$/i, "");
+  return `${esAv ? "Av. " : ""}${titleCase(calle)} ${m[1]}`;
+}
+
+// "a Barracas - VUELTA" -> "a Barracas"
+const destino = (r: Recorrido) => r.destino.replace(/\s*-?\s*\b(IDA|VUELTA)$/i, "").trim();
+
+function ramalCorto(r: Recorrido): string {
+  // "Ramal 1 - Est. BsAs x Est. La Lucila A ..." -> "Ramal 1"
+  const m = r.ramal.match(/^(Ramal\s*\S+|Expreso)/i);
+  return m ? m[1] : "";
 }
 
 /**
- * Sugiere líneas de colectivo que tengan vehículos cerca del origen Y del destino.
- * ?olng=&olat=&dlng=&dlat=
+ * Colectivos que conectan origen y destino según los recorridos del GTFS.
+ * ?olng=&olat=&dlng=&dlat=            -> { opciones: [...] } (mejor ramal por línea)
+ * ...&recorrido=<id>                 -> { steps, totalMin, transitGeo } con caminatas reales
  */
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
-  const olng = parseFloat(sp.get("olng") ?? "");
-  const olat = parseFloat(sp.get("olat") ?? "");
-  const dlng = parseFloat(sp.get("dlng") ?? "");
-  const dlat = parseFloat(sp.get("dlat") ?? "");
-
-  if (!isFinite(olng) || !isFinite(olat) || !isFinite(dlng) || !isFinite(dlat)) {
+  const ends = parseEnds(sp);
+  if (!ends) {
     return NextResponse.json({ error: "Faltan parámetros" }, { status: 400 });
   }
+  const { origin, dest } = ends;
 
   try {
-    const data = await fetchTransporte<Vehiculo[]>(
-      "colectivos/vehiclePositionsSimple",
-      {},
-      { retries: 2, timeoutMs: 14000 },
-    );
-
-    const vehiculos = Array.isArray(data) ? data : [];
-    const RADIUS_KM = 1.2;
-
-    const nearOrigin = new Map<string, number>();
-    const nearDest = new Map<string, number>();
-
-    for (const v of vehiculos) {
-      if (!Number.isFinite(v.latitude) || !Number.isFinite(v.longitude)) continue;
-      const linea = v.route_short_name?.trim();
-      if (!linea) continue;
-
-      if (haversineDist(olng, olat, v.longitude, v.latitude) <= RADIUS_KM) {
-        nearOrigin.set(linea, (nearOrigin.get(linea) ?? 0) + 1);
+    const recorridoId = sp.get("recorrido");
+    if (recorridoId) {
+      const r = recorridos().find((x) => x.id === recorridoId);
+      const plan: Plan | null = r ? bestOn(r, origin, dest, CFG) : null;
+      if (!plan) {
+        return NextResponse.json({ error: "Ese colectivo no conecta origen y destino" }, { status: 404 });
       }
-      if (haversineDist(dlng, dlat, v.longitude, v.latitude) <= RADIUS_KM) {
-        nearDest.set(linea, (nearDest.get(linea) ?? 0) + 1);
-      }
+      const ramal = ramalCorto(plan.r);
+      return NextResponse.json(
+        await detalle(plan, origin, dest, CFG, {
+          icono: "🚌",
+          color: BUS_COLOR,
+          lugar: "la parada de",
+          subida: nombreParada(plan.r.paradas[plan.board][2]),
+          bajada: nombreParada(plan.r.paradas[plan.alight][2]),
+          tomar: `Tomar el ${plan.r.linea}${ramal ? ` (${ramal})` : ""} ${destino(plan.r)}`,
+          linea: plan.r.linea,
+        }),
+      );
     }
 
-    // Keep only lines present near both origin and destination
-    const suggestions: { linea: string; score: number }[] = [];
-    for (const [linea, countO] of nearOrigin.entries()) {
-      const countD = nearDest.get(linea) ?? 0;
-      if (countD > 0) {
-        suggestions.push({ linea, score: countO + countD });
-      }
-    }
-    suggestions.sort((a, b) => b.score - a.score);
+    const opciones = bestPerLine(recorridos(), origin, dest, CFG)
+      .slice(0, MAX_OPCIONES)
+      .map((p) => ({
+        recorrido: p.r.id,
+        linea: p.r.linea,
+        ramal: ramalCorto(p.r),
+        destino: destino(p.r),
+        subida: nombreParada(p.r.paradas[p.board][2]),
+        bajada: nombreParada(p.r.paradas[p.alight][2]),
+        totalMin: p.total,
+      }));
 
-    return NextResponse.json({ suggestions: suggestions.slice(0, 5) });
+    return NextResponse.json({ opciones });
   } catch (err) {
     return NextResponse.json(
-      { error: "No se pudo obtener colectivos", detail: String(err) },
-      { status: 502 },
+      { error: "No se pudieron calcular los colectivos", detail: String(err) },
+      { status: 500 },
     );
   }
 }

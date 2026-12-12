@@ -1,11 +1,18 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { SUBTE_COLORS } from "@/lib/layers";
 import { CENTRO_CABA } from "@/lib/geo";
 import type { Favorito, LayerKey, LayerVisibility, SeleccionMapa } from "@/lib/types";
+
+// Turbopack rewrites import.meta.url, so MapLibre cannot find its worker next to
+// the bundle. Serve it from /public (copied by the copy-maplibre-worker script).
+maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
+
+// OSM colour of the Premetro E2 routes
+const PREMETRO_COLOR = "#F38733";
 
 const MAP_STYLE =
   "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
@@ -37,7 +44,9 @@ type TransitGeo = {
   type: "FeatureCollection";
   features: {
     type: "Feature";
-    geometry: { type: "LineString"; coordinates: [number, number][] };
+    geometry:
+      | { type: "LineString"; coordinates: [number, number][] }
+      | { type: "Point"; coordinates: [number, number] };
     properties: Record<string, unknown>;
   }[];
 } | null;
@@ -83,6 +92,7 @@ export default function MapView({
   const searchMarker = useRef<maplibregl.Marker | null>(null);
   const routeMarkerA = useRef<maplibregl.Marker | null>(null);
   const routeMarkerB = useRef<maplibregl.Marker | null>(null);
+  const stopMarkers = useRef<maplibregl.Marker[]>([]);
   const colectivosFiltroRef = useRef(colectivosFiltro);
 
   // Props vivos para los handlers registrados una sola vez.
@@ -185,12 +195,13 @@ export default function MapView({
         type: "line",
         source: "src-transit",
         filter: ["has", "isWalk"],
-        layout: { "line-cap": "butt", "line-join": "round" },
+        // Round caps on short dashes render as a dotted "walk here" line
+        layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": "#c8d0dc",
-          "line-width": 3,
-          "line-opacity": 0.9,
-          "line-dasharray": [4, 3],
+          "line-color": "#ffffff",
+          "line-width": 4,
+          "line-opacity": 0.95,
+          "line-dasharray": [0.6, 1.8],
         },
       });
 
@@ -301,17 +312,19 @@ export default function MapView({
     if (key === "trenes") {
       map.addSource("src-trenes-red", {
         type: "geojson",
-        data: `${ds}/trenes/red-de-ferrocarril.geojson`,
+        data: `${ds}/trenes/red.geojson`,
       });
       map.addSource("src-trenes-est", {
         type: "geojson",
-        data: `${ds}/trenes/estaciones_ferroviarias.geojson`,
+        data: `${ds}/trenes/estaciones.geojson`,
       });
       map.addLayer({
         id: "lyr-trenes-red",
         type: "line",
         source: "src-trenes-red",
-        paint: { "line-color": "#2dd4bf", "line-width": 2.2, "line-opacity": 0.8 },
+        layout: { "line-cap": "round", "line-join": "round" },
+        // Each line in its own color (set by scripts/build-trenes.py)
+        paint: { "line-color": ["get", "color"], "line-width": 2.6, "line-opacity": 0.85 },
       });
       map.addLayer({
         id: "lyr-trenes-est",
@@ -319,7 +332,7 @@ export default function MapView({
         source: "src-trenes-est",
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3, 15, 6],
-          "circle-color": "#2dd4bf",
+          "circle-color": ["get", "color"],
           "circle-stroke-width": 1.4,
           "circle-stroke-color": "#0b0c12",
         },
@@ -342,16 +355,28 @@ export default function MapView({
     if (key === "premetro") {
       map.addSource("src-premetro", {
         type: "geojson",
-        data: `${ds}/premetro/lineas_de_premetro.geojson`,
+        data: `${ds}/premetro/red.geojson`,
+      });
+      map.addSource("src-premetro-est", {
+        type: "geojson",
+        data: `${ds}/premetro/estaciones.geojson`,
       });
       map.addLayer({
         id: "lyr-premetro",
         type: "line",
         source: "src-premetro",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": PREMETRO_COLOR, "line-width": 3 },
+      });
+      map.addLayer({
+        id: "lyr-premetro-est",
+        type: "circle",
+        source: "src-premetro-est",
         paint: {
-          "line-color": "#c084fc",
-          "line-width": 3,
-          "line-dasharray": [2, 1.5],
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 15, 5],
+          "circle-color": PREMETRO_COLOR,
+          "circle-stroke-width": 1.4,
+          "circle-stroke-color": "#0b0c12",
         },
       });
     }
@@ -621,6 +646,15 @@ export default function MapView({
         .setLngLat([routePoints.b.lng, routePoints.b.lat])
         .addTo(map);
     }
+    // Frame the whole trip once both ends are known
+    if (routePoints?.a && routePoints?.b) {
+      // extend() orders the corners; a raw [a, b] pair is read as [sw, ne]
+      // and wraps around the globe when a is east of b
+      const bounds = new maplibregl.LngLatBounds()
+        .extend([routePoints.a.lng, routePoints.a.lat])
+        .extend([routePoints.b.lng, routePoints.b.lat]);
+      map.fitBounds(bounds, { padding: 80, maxZoom: 15, duration: 900 });
+    }
   }, [routePoints]);
 
   useEffect(() => {
@@ -664,6 +698,33 @@ export default function MapView({
     if (!src) return;
     src.setData(transitGeo ?? { type: "FeatureCollection", features: [] });
 
+    // Board / transfer / alight stations as labelled markers
+    stopMarkers.current.forEach((m) => m.remove());
+    stopMarkers.current = [];
+    const STOP_LABEL: Record<string, string> = {
+      board: "Subir",
+      transfer: "Combinar",
+      alight: "Bajar",
+    };
+    for (const f of transitGeo?.features ?? []) {
+      const p = f.properties;
+      if (f.geometry.type !== "Point" || typeof p.stop !== "string") continue;
+      const el = document.createElement("div");
+      el.className = "transit-stop";
+      el.style.setProperty("--stop-color", String(p.lineColor ?? "#00aeef"));
+      const dot = document.createElement("span");
+      dot.className = "transit-stop-dot";
+      const label = document.createElement("span");
+      label.className = "transit-stop-label";
+      label.textContent = `${STOP_LABEL[p.stop] ?? ""} · ${String(p.name ?? "")}`;
+      el.append(dot, label);
+      stopMarkers.current.push(
+        new maplibregl.Marker({ element: el, anchor: "left", offset: [-7, 0] })
+          .setLngLat(f.geometry.coordinates)
+          .addTo(map),
+      );
+    }
+
     // Position transit layers above static line layers, below station dots
     if (map.getLayer("lyr-transit")) {
       const firstPoint = POINT_LAYERS.find((id) => map.getLayer(id));
@@ -678,9 +739,8 @@ export default function MapView({
     if (transitGeo && transitGeo.features.length > 0) {
       const bounds = new maplibregl.LngLatBounds();
       for (const f of transitGeo.features) {
-        for (const coord of f.geometry.coordinates) {
-          bounds.extend(coord as [number, number]);
-        }
+        if (f.geometry.type === "Point") bounds.extend(f.geometry.coordinates);
+        else for (const coord of f.geometry.coordinates) bounds.extend(coord);
       }
       if (!bounds.isEmpty()) {
         map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 900 });
@@ -728,7 +788,7 @@ function layerIdsOf(key: LayerKey): string[] {
     case "ciclovias":
       return ["lyr-ciclovias"];
     case "premetro":
-      return ["lyr-premetro"];
+      return ["lyr-premetro", "lyr-premetro-est"];
     case "taxis":
       return ["lyr-taxis"];
     case "ecobici":
@@ -811,7 +871,7 @@ function buildSeleccion(
         subtitle: str(p, "linea"),
         lng,
         lat,
-        color: "#2dd4bf",
+        color: str(p, "color") || "#2dd4bf",
         rows: [
           { label: "Ramal", value: str(p, "ramal") || "-" },
           { label: "Barrio", value: str(p, "barrio") || "-" },

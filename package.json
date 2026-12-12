@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "copy-maplibre-worker": "node -e \"require('fs').copyFileSync('node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs','public/maplibre-gl-worker.mjs')\"",
+    "postinstall": "npm run copy-maplibre-worker",
+    "predev": "npm run copy-maplibre-worker",
+    "prebuild": "npm run copy-maplibre-worker",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -11,7 +15,7 @@
   "dependencies": {
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
-    "maplibre-gl": "^5.24.0",
+    "maplibre-gl": "^6.22.0",
     "next": "16.5.1",
     "react": "19.2.4",
     "react-dom": "19.2.4"

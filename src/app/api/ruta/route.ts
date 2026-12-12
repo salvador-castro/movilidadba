@@ -3,9 +3,17 @@ import { NextResponse, type NextRequest } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// router.project-osrm.org only ships the car profile: asking it for "foot"
+// silently returns driving times. FOSSGIS hosts real foot/bike/car profiles.
+const ROUTERS: Record<string, string> = {
+  foot: "https://routing.openstreetmap.de/routed-foot/route/v1/driving",
+  bike: "https://routing.openstreetmap.de/routed-bike/route/v1/driving",
+  driving: "https://routing.openstreetmap.de/routed-car/route/v1/driving",
+};
+
 /**
  * Proxy para calcular una ruta entre dos puntos usando OSRM.
- * ?olng=&olat=&dlng=&dlat=
+ * ?olng=&olat=&dlng=&dlat=&mode=foot|bike|driving
  * Devuelve: { geometry: LineString, distance: metros, duration: segundos }
  */
 export async function GET(request: NextRequest) {
@@ -19,10 +27,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Faltan parámetros" }, { status: 400 });
   }
 
-  const mode = sp.get("mode") ?? "foot";
+  const base = ROUTERS[sp.get("mode") ?? "foot"] ?? ROUTERS.foot;
   const url =
-    `https://router.project-osrm.org/route/v1/${mode}/` +
-    `${olng},${olat};${dlng},${dlat}?overview=full&geometries=geojson&steps=true`;
+    `${base}/${olng},${olat};${dlng},${dlat}?overview=full&geometries=geojson&steps=true`;
 
   try {
     const ctrl = new AbortController();

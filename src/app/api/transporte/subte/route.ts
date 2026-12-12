@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { fetchTransporte } from "@/lib/transporte";
+import { cached, fetchTransporte } from "@/lib/transporte";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,9 +21,8 @@ function textoEs(t?: { translation?: { text?: string; language?: string }[] }) {
 /** Estado del servicio de subte: alertas por linea. */
 export async function GET() {
   try {
-    const data = await fetchTransporte<{ entity?: Alert[] }>(
-      "subtes/serviceAlerts",
-      { json: "1" },
+    const data = await cached("subtes/serviceAlerts", 60_000, () =>
+      fetchTransporte<{ entity?: Alert[] }>("subtes/serviceAlerts", { json: "1" }),
     );
 
     const lineas = (data.entity ?? [])

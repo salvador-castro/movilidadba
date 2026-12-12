@@ -40,11 +40,23 @@ interface Props {
   onSetTransitGeo: (geo: TransitGeo | null) => void;
 }
 
+interface ColectivoOpcion {
+  recorrido: string;
+  linea: string;
+  ramal: string;
+  destino: string;
+  subida: string;
+  bajada: string;
+  totalMin: number;
+}
+
 type TransitGeo = {
   type: "FeatureCollection";
   features: {
     type: "Feature";
-    geometry: { type: "LineString"; coordinates: [number, number][] };
+    geometry:
+      | { type: "LineString"; coordinates: [number, number][] }
+      | { type: "Point"; coordinates: [number, number] };
     properties: Record<string, unknown>;
   }[];
 };
@@ -62,7 +74,7 @@ const MODOS_TRANSITO: {
   },
   {
     id: "bicicleta", emoji: "🚲", label: "Bicicleta", layerKey: null,
-    calcMin: (_distKm, walkMin) => Math.max(5, Math.round(walkMin / 3)),
+    calcMin: (distKm) => Math.max(3, Math.round(distKm * 4)),
   },
   {
     id: "subte", emoji: "🚇", label: "Subte", layerKey: "subte",
@@ -106,6 +118,7 @@ function useSugerencias(text: string) {
   const [items, setItems] = useState<Sugerencia[]>([]);
   const [show, setShow] = useState(false);
   const lockedRef = useRef(false);
+  const hideGen = useRef(0);
 
   useEffect(() => {
     if (lockedRef.current) {
@@ -117,8 +130,11 @@ function useSugerencias(text: string) {
       setItems([]);
       return;
     }
+    const gen = hideGen.current;
     const t = setTimeout(async () => {
       const results = await fetchSugs(text);
+      // Closed (submit/select) while the request was in flight: don't reopen
+      if (gen !== hideGen.current) return;
       setItems(results);
       if (results.length > 0) setShow(true);
     }, 300);
@@ -129,7 +145,12 @@ function useSugerencias(text: string) {
     lockedRef.current = true;
   }
 
-  return { items, show, setShow, lock };
+  function setShowSafe(v: boolean) {
+    if (!v) hideGen.current++;
+    setShow(v);
+  }
+
+  return { items, show, setShow: setShowSafe, lock };
 }
 
 function SugDropdown({ items, onSelect }: { items: Sugerencia[]; onSelect: (s: string) => void }) {
@@ -199,6 +220,9 @@ interface Paso {
   texto: string;
   duracion: number;
   distancia?: string;
+  /** Subte line letter, shown as a colored badge */
+  linea?: string;
+  color?: string;
 }
 
 function generarPasos(
@@ -285,9 +309,20 @@ export default function ControlPanel({
     steps: WalkStep[];
   } | null>(null);
   const [transitSteps, setTransitSteps] = useState<Paso[] | null>(null);
+  // Steps + map geometry precomputed per mode while calculating options
+  const [planes, setPlanes] = useState<Record<string, { steps: Paso[]; geo: TransitGeo | null }>>({});
   const [fetchingTransit, setFetchingTransit] = useState(false);
+  // Walking route is only drawn once "Caminando" is picked
+  const [walkGeo, setWalkGeo] = useState<RouteGeometry | null>(null);
+  const [colectivoOps, setColectivoOps] = useState<ColectivoOpcion[] | null>(null);
+  const [colectivoSel, setColectivoSel] = useState<string | null>(null);
   const sugA = useSugerencias(textA);
   const sugB = useSugerencias(textB);
+
+  // Warm the server-side alerts cache so the status panel opens instantly
+  useEffect(() => {
+    fetch("/api/transporte/subte").catch(() => {});
+  }, []);
 
   async function buscar(e: React.FormEvent) {
     e.preventDefault();
@@ -318,7 +353,8 @@ export default function ControlPanel({
     setGeocodingA(false);
     if (coords) {
       setCoordsA(coords);
-      onFlyTo(coords.lng, coords.lat);
+      // With both ends set the map frames the whole trip instead
+      if (!coordsB) onFlyTo(coords.lng, coords.lat);
     } else {
       setRouteErr("No se encontró la dirección de origen.");
     }
@@ -331,7 +367,8 @@ export default function ControlPanel({
     setGeocodingB(false);
     if (coords) {
       setCoordsB(coords);
-      onFlyTo(coords.lng, coords.lat);
+      // With both ends set the map frames the whole trip instead
+      if (!coordsA) onFlyTo(coords.lng, coords.lat);
     } else {
       setRouteErr("No se encontró la dirección de destino.");
     }
@@ -364,6 +401,10 @@ export default function ControlPanel({
     setModoSel(null);
     setRouteInfo(null);
     setTransitSteps(null);
+    setPlanes({});
+    setWalkGeo(null);
+    setColectivoOps(null);
+    setColectivoSel(null);
     setFetchingTransit(false);
     onRouteGeo(null);
     onSetRouteColor("#00d4ff");
@@ -380,36 +421,90 @@ export default function ControlPanel({
       setModosResult(null);
       setModoSel(null);
       setRouteInfo(null);
+      setPlanes({});
+      setWalkGeo(null);
+      setColectivoOps(null);
+      setColectivoSel(null);
+      setTransitSteps(null);
+      onRouteGeo(null);
+      onSetTransitGeo(null);
+      const q = `olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}`;
+      const getJson = async <T,>(url: string): Promise<T | null> => {
+        try {
+          const r = await fetch(url);
+          return r.ok ? ((await r.json()) as T) : null;
+        } catch {
+          return null;
+        }
+      };
       try {
-        const res = await fetch(
-          `/api/ruta?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}&mode=foot`,
-        );
-        const data = await res.json() as {
+        type RouteRes = {
           geometry?: RouteGeometry;
           distance?: number;
           duration?: number;
           steps?: WalkStep[];
           error?: string;
         };
+        type EstRes = { steps?: Paso[]; totalMin?: number; transitGeo?: TransitGeo };
+        // All modes in parallel so card times match the step-by-step and selecting is instant
+        const [res, bici, subte, tren, colectivo] = await Promise.all([
+          fetch(`/api/ruta?${q}&mode=foot`),
+          // USIG's bike router is flaky; fall back to the OSRM bike profile
+          getJson<RouteRes>(`/api/ruta/bici?${q}`).then(
+            (r) => r ?? getJson<RouteRes>(`/api/ruta?${q}&mode=bike`),
+          ),
+          getJson<EstRes>(`/api/ruta/estaciones?${q}`),
+          getJson<EstRes>(`/api/ruta/tren?${q}`),
+          getJson<{ opciones?: ColectivoOpcion[] }>(`/api/ruta/colectivo?${q}`),
+        ]);
+        const data = (await res.json()) as RouteRes;
         if (!res.ok || !data.geometry) {
           setRouteErr(data.error ?? "No se pudo calcular la ruta.");
         } else {
-          onRouteGeo(data.geometry);
-          onFlyTo(
-            (coordsA.lng + coordsB.lng) / 2,
-            (coordsA.lat + coordsB.lat) / 2,
-            13,
-          );
+          setWalkGeo(data.geometry);
           const distKm = (data.distance ?? 0) / 1000;
           const walkMin = Math.round((data.duration ?? 0) / 60);
           const steps = data.steps ?? [];
           setRouteInfo({ distKm, walkMin, steps });
-          const modos = MODOS_TRANSITO.map((m) => ({
+
+          const nuevos: Record<string, { steps: Paso[]; geo: TransitGeo | null }> = {};
+          const minutos: Record<string, number> = {};
+          if (bici?.geometry) {
+            nuevos.bicicleta = {
+              steps: (bici.steps ?? [])
+                .filter((s) => s.distance > 1 || s.maneuver === "arrive")
+                .map((s) => ({
+                  icono: maneuverIcon(s.maneuver, s.modifier),
+                  texto: textoStep(s.maneuver, s.modifier, s.name, s.bearing),
+                  duracion: Math.round(s.duration / 60),
+                  distancia: distStr(s.distance),
+                })),
+              geo: {
+                type: "FeatureCollection",
+                features: [{ type: "Feature", geometry: bici.geometry, properties: { lineColor: "#22c55e" } }],
+              },
+            };
+            if (bici.duration) minutos.bicicleta = Math.max(1, Math.round(bici.duration / 60));
+          }
+          for (const [id, r] of [["subte", subte], ["tren", tren]] as const) {
+            if (r?.steps && r.totalMin) {
+              nuevos[id] = { steps: r.steps, geo: r.transitGeo ?? null };
+              minutos[id] = r.totalMin;
+            }
+          }
+          setPlanes(nuevos);
+          const ops = colectivo?.opciones ?? [];
+          setColectivoOps(ops);
+          if (ops.length) minutos.colectivo = ops[0].totalMin;
+
+          // Transit modes without a viable stop/station combination aren't real options
+          const sinRuta = new Set([!subte && "subte", !tren && "tren", !ops.length && "colectivo"]);
+          const modos = MODOS_TRANSITO.filter((m) => !sinRuta.has(m.id)).map((m) => ({
             id: m.id,
             emoji: m.emoji,
             label: m.label,
             layerKey: m.layerKey,
-            minutos: m.calcMin(distKm, walkMin),
+            minutos: minutos[m.id] ?? m.calcMin(distKm, walkMin),
           })).sort((a, b) => a.minutos - b.minutos);
           setModosResult(modos);
         }
@@ -442,120 +537,41 @@ export default function ControlPanel({
     tren: "#2dd4bf",
   };
 
-  async function seleccionarModo(modo: { id: string; layerKey: LayerKey | null }) {
+  function seleccionarModo(modo: { id: string; layerKey: LayerKey | null }) {
     setModoSel(modo.id);
     setTransitSteps(null);
+    setColectivoSel(null);
     onSetRouteColor(MODO_COLORS[modo.id] ?? "#00d4ff");
     onSetTransitGeo(null);
+    onRouteGeo(modo.id === "walking" ? walkGeo : null);
 
-    if ((modo.id === "subte" || modo.id === "tren") && coordsA && coordsB) {
-      setFetchingTransit(true);
-      try {
-        const modeParam = modo.id === "tren" ? "trenes" : "subte";
-        const res = await fetch(
-          `/api/ruta/estaciones?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}&mode=${modeParam}`,
-        );
-        const data = (await res.json()) as {
-          steps?: { icono: string; texto: string; duracion: number }[];
-          transitGeo?: TransitGeo;
-        };
-        if (res.ok) {
-          setTransitSteps(data.steps ?? null);
-          if (data.transitGeo) onSetTransitGeo(data.transitGeo);
-        }
-      } catch {
-        /* silent */
-      } finally {
-        setFetchingTransit(false);
-      }
+    const plan = planes[modo.id];
+    if (plan) {
+      setTransitSteps(plan.steps);
+      if (plan.geo) onSetTransitGeo(plan.geo);
     }
+    // Colectivo: nothing is drawn until a specific line is picked from the list
+  }
 
-    if (modo.id === "bicicleta" && coordsA && coordsB) {
-      setFetchingTransit(true);
-      try {
-        const res = await fetch(
-          `/api/ruta/bici?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}`,
-        );
-        if (res.ok) {
-          const data = (await res.json()) as {
-            geometry?: RouteGeometry;
-            steps?: WalkStep[];
-          };
-          if (data.geometry) {
-            onSetTransitGeo({
-              type: "FeatureCollection",
-              features: [{ type: "Feature", geometry: data.geometry, properties: { lineColor: "#22c55e" } }],
-            });
-          }
-          if (data.steps) {
-            setTransitSteps(
-              data.steps
-                .filter((s) => s.distance > 1 || s.maneuver === "arrive")
-                .map((s) => ({
-                  icono: maneuverIcon(s.maneuver, s.modifier),
-                  texto: textoStep(s.maneuver, s.modifier, s.name, s.bearing),
-                  duracion: Math.round(s.duration / 60),
-                  distancia: distStr(s.distance),
-                })),
-            );
-          }
-        }
-      } catch {
-        /* silent */
-      } finally {
-        setFetchingTransit(false);
+  async function seleccionarColectivo(op: ColectivoOpcion) {
+    if (!coordsA || !coordsB) return;
+    setColectivoSel(op.recorrido);
+    setTransitSteps(null);
+    onSetTransitGeo(null);
+    setFetchingTransit(true);
+    try {
+      const res = await fetch(
+        `/api/ruta/colectivo?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}&recorrido=${op.recorrido}`,
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { steps?: Paso[]; transitGeo?: TransitGeo };
+        setTransitSteps(data.steps ?? null);
+        if (data.transitGeo) onSetTransitGeo(data.transitGeo);
       }
-    }
-
-    if (modo.id === "colectivo" && coordsA && coordsB) {
-      setFetchingTransit(true);
-      try {
-        const [routeRes, sugsRes] = await Promise.all([
-          fetch(
-            `/api/ruta?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}&mode=driving`,
-          ),
-          fetch(
-            `/api/ruta/colectivo?olng=${coordsA.lng}&olat=${coordsA.lat}&dlng=${coordsB.lng}&dlat=${coordsB.lat}`,
-          ),
-        ]);
-
-        if (routeRes.ok) {
-          const routeData = (await routeRes.json()) as { geometry?: RouteGeometry };
-          if (routeData.geometry) {
-            onSetTransitGeo({
-              type: "FeatureCollection",
-              features: [
-                { type: "Feature", geometry: routeData.geometry, properties: { lineColor: "#ff7a00" } },
-              ],
-            });
-          }
-        }
-
-        const sugsData = sugsRes.ok
-          ? ((await sugsRes.json()) as { suggestions?: { linea: string }[] })
-          : null;
-        const sugs = sugsData?.suggestions ?? [];
-        const lineaLabel =
-          sugs.length > 0
-            ? sugs.slice(0, 3).map((s) => `Línea ${s.linea}`).join(" / ")
-            : null;
-
-        const distKm = routeInfo?.distKm ?? 1;
-        const walkMin = routeInfo?.walkMin ?? 10;
-        const walkToStop = Math.max(2, Math.round(walkMin * 0.25));
-        const walkFromStop = Math.max(1, Math.round(walkMin * 0.15));
-        const transitMin = Math.max(3, Math.round(distKm * 4));
-
-        setTransitSteps([
-          { icono: "🚶", texto: `Caminar ~${walkToStop} min hasta la parada`, duracion: walkToStop },
-          { icono: "🚌", texto: lineaLabel ? `Tomar ${lineaLabel}` : "Tomar colectivo", duracion: transitMin },
-          { icono: "🚶", texto: `Caminar ~${walkFromStop} min hasta el destino`, duracion: walkFromStop },
-        ]);
-      } catch {
-        /* silent */
-      } finally {
-        setFetchingTransit(false);
-      }
+    } catch {
+      /* silent */
+    } finally {
+      setFetchingTransit(false);
     }
   }
 
@@ -569,6 +585,10 @@ export default function ControlPanel({
     setRouteErr(null);
     setRouteInfo(null);
     setTransitSteps(null);
+    setPlanes({});
+    setWalkGeo(null);
+    setColectivoOps(null);
+    setColectivoSel(null);
     setFetchingTransit(false);
     onRouteGeo(null);
     onSetRouteColor("#00d4ff");
@@ -793,9 +813,8 @@ export default function ControlPanel({
             {modosResult && (
               <>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {modosResult.map((m, idx) => {
+                  {modosResult.map((m) => {
                     const selected = modoSel === m.id;
-                    const isFirst = idx === 0;
                     return (
                       <button
                         key={m.id}
@@ -806,11 +825,6 @@ export default function ControlPanel({
                             : "border-line bg-panel-soft hover:border-accent/40"
                         }`}
                       >
-                        {isFirst && !modoSel && (
-                          <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded bg-accent px-1.5 py-0.5 text-[9px] font-bold uppercase text-black">
-                            Más rápido
-                          </span>
-                        )}
                         <span className="text-xl">{m.emoji}</span>
                         <span className="text-xs font-semibold text-ink">{m.label}</span>
                         <span className={`text-xs font-bold ${selected ? "text-accent" : "text-muted"}`}>
@@ -822,7 +836,46 @@ export default function ControlPanel({
                 </div>
 
                 {/* Step-by-step */}
-                {modoSel && routeInfo && (
+                {/* Colectivo: pick a specific line first */}
+                {modoSel === "colectivo" && colectivoOps && (
+                  <div className="animate-fade-up mt-1 rounded-xl border border-line bg-panel-soft p-3">
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                      Elegí un colectivo
+                    </p>
+                    <div className="flex flex-col gap-1.5">
+                      {colectivoOps.map((op) => {
+                        const sel = colectivoSel === op.recorrido;
+                        return (
+                          <button
+                            key={op.recorrido}
+                            onClick={() => seleccionarColectivo(op)}
+                            className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition ${
+                              sel ? "border-accent bg-accent/15" : "border-line hover:border-accent/40"
+                            }`}
+                          >
+                            <span className="flex h-6 min-w-8 shrink-0 items-center justify-center rounded bg-[#ff7a00] px-1 text-xs font-bold text-black">
+                              {op.linea}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-semibold text-ink">
+                                {op.destino}
+                                {op.ramal ? ` · ${op.ramal}` : ""}
+                              </span>
+                              <span className="block truncate text-[10px] text-muted">
+                                {op.subida} → {op.bajada}
+                              </span>
+                            </span>
+                            <span className={`shrink-0 text-xs font-bold ${sel ? "text-accent" : "text-muted"}`}>
+                              ~{op.totalMin} min
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {modoSel && routeInfo && (modoSel !== "colectivo" || colectivoSel) && (
                   <div className="animate-fade-up mt-1 rounded-xl border border-line bg-panel-soft p-3">
                     <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
                       Paso a paso
@@ -830,7 +883,7 @@ export default function ControlPanel({
                     {fetchingTransit ? (
                       <div className="flex items-center gap-2 py-1 text-xs text-muted">
                         <span className="block h-3.5 w-3.5 animate-spin-slow rounded-full border-2 border-line border-t-accent" />
-                        Buscando estaciones…
+                        Calculando recorrido…
                       </div>
                     ) : (
                       <div className="flex flex-col gap-2">
@@ -839,7 +892,23 @@ export default function ControlPanel({
                           generarPasos(modoSel, routeInfo.distKm, routeInfo.walkMin, routeInfo.steps)
                         ).map((p, i) => (
                           <div key={i} className="flex items-start gap-2">
-                            <span className="mt-0.5 shrink-0 text-sm leading-none text-muted">{p.icono}</span>
+                            {p.linea && p.color ? (
+                              <span
+                                className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-0.5 text-[10px] font-bold text-black"
+                                style={{ background: p.color }}
+                              >
+                                {p.linea}
+                              </span>
+                            ) : p.color ? (
+                              <span
+                                className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] leading-none"
+                                style={{ background: `${p.color}55` }}
+                              >
+                                {p.icono}
+                              </span>
+                            ) : (
+                              <span className="mt-0.5 shrink-0 text-sm leading-none text-muted">{p.icono}</span>
+                            )}
                             <span className="flex-1 text-xs leading-snug text-ink">{p.texto}</span>
                             {p.distancia ? (
                               <span className="shrink-0 text-[10px] font-semibold text-muted">{p.distancia}</span>

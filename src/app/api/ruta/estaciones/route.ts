@@ -1,6 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
-import fs from "fs";
 import path from "path";
+import {
+  footRoute,
+  haversineKm,
+  lineFeature,
+  loadJson,
+  pathKm,
+  project,
+  sliceBetween,
+  stopFeature,
+  walkFeature,
+  walkMinEstimate,
+  type LngLat,
+  type Paso,
+  type RutaFeature,
+} from "@/lib/ruteo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,62 +26,35 @@ const SUBTE_NET_COLORS: Record<string, string> = {
   "Linea D": "#00845a",
   "Linea E": "#642d8b",
   "Linea H": "#f4c500",
-};
-
-const TREN_NET_COLORS: Record<string, string> = {
-  "Sarmiento": "#d4a017",
-  "Mitre": "#9e9e9e",
-  "Roca": "#c62828",
-  "Belgrano Sur": "#555555",
-  "Belgrano Norte": "#c62828",
-  "San Martin": "#2e7d32",
-  "Urquiza": "#7c3aed",
+  "Linea P": "#F38733",
 };
 
 interface NetLineFeature {
   type: "Feature";
-  geometry: { type: "LineString"; coordinates: [number, number][] };
+  geometry: { type: "LineString"; coordinates: LngLat[] };
   properties: Record<string, unknown>;
 }
 
 interface StationFeature {
   type: "Feature";
-  geometry: { type: "Point"; coordinates: [number, number] };
+  geometry: { type: "Point"; coordinates: LngLat };
   properties: Record<string, unknown>;
 }
 
-function haversineDist(lng1: number, lat1: number, lng2: number, lat2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
+const CFG = { rideMinPerKm: 2.2, waitMin: 4, transferMin: 3, minRide: 2 };
 
-function walkMin(km: number): number {
-  return Math.max(1, Math.round(km * 12));
-}
+// How many nearby stations to consider at each end
+const CANDIDATES = 5;
 
-function nearest(
+function kNearest(
   stations: StationFeature[],
-  lng: number,
-  lat: number,
-): { st: StationFeature; km: number } {
-  let best = stations[0];
-  let bestKm = Infinity;
-  for (const s of stations) {
-    const [slng, slat] = s.geometry.coordinates;
-    const d = haversineDist(lng, lat, slng, slat);
-    if (d < bestKm) {
-      bestKm = d;
-      best = s;
-    }
-  }
-  return { st: best, km: bestKm };
+  p: LngLat,
+  k: number,
+): { st: StationFeature; km: number }[] {
+  return stations
+    .map((st) => ({ st, km: haversineKm(p, st.geometry.coordinates) }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, k);
 }
 
 function stationName(st: StationFeature): string {
@@ -92,12 +79,7 @@ function findTransfer(
   let tb = stB[0];
   for (const a of stA) {
     for (const b of stB) {
-      const d = haversineDist(
-        a.geometry.coordinates[0],
-        a.geometry.coordinates[1],
-        b.geometry.coordinates[0],
-        b.geometry.coordinates[1],
-      );
+      const d = haversineKm(a.geometry.coordinates, b.geometry.coordinates);
       if (d < bestDist) {
         bestDist = d;
         ta = a;
@@ -109,37 +91,49 @@ function findTransfer(
   return bestDist <= 0.45 ? { ta, tb } : null;
 }
 
-/** Merge all feature coordinates into one array, find the closest point to each
- *  station, slice between them, and snap both endpoints to the exact station
- *  coordinates so transit and walk segments connect with zero gap. */
-function sliceLineToSegment(
+/** Pick the single feature that passes closest to both stations (lines can have
+ *  several branches/directions, and concatenating them would zigzag) and cut it
+ *  at the stations' projections onto the track, so the drawn ride starts and
+ *  ends exactly at the platforms with no hooks. */
+function rideGeometry(
   features: NetLineFeature[],
-  staCoords: [number, number],
-  stbCoords: [number, number],
-): [number, number][] {
-  const allCoords: [number, number][] = features.flatMap((f) => f.geometry.coordinates);
-  if (allCoords.length < 2) return [staCoords, stbCoords];
-  let idxA = 0, distA = Infinity, idxB = 0, distB = Infinity;
-  for (let i = 0; i < allCoords.length; i++) {
-    const dA = haversineDist(allCoords[i][0], allCoords[i][1], staCoords[0], staCoords[1]);
-    const dB = haversineDist(allCoords[i][0], allCoords[i][1], stbCoords[0], stbCoords[1]);
-    if (dA < distA) { distA = dA; idxA = i; }
-    if (dB < distB) { distB = dB; idxB = i; }
+  a: LngLat,
+  b: LngLat,
+): { coords: LngLat[]; km: number; lineEnd: LngLat | null } {
+  let best: { coords: LngLat[]; pa: ReturnType<typeof project>; pb: ReturnType<typeof project> } | null = null;
+  for (const f of features) {
+    const coords = f.geometry.coordinates;
+    if (coords.length < 2) continue;
+    const pa = project(coords, a);
+    const pb = project(coords, b);
+    if (!best || Math.max(pa.km, pb.km) < Math.max(best.pa.km, best.pb.km)) best = { coords, pa, pb };
   }
-  if (idxA === idxB) return [staCoords, stbCoords];
-  const from = Math.min(idxA, idxB);
-  const to = Math.max(idxA, idxB);
-  // Keep real OSM geometry for interior points; snap both ends to exact station coords
-  const inner = allCoords.slice(from + 1, to);
-  return idxA < idxB
-    ? [staCoords, ...inner, stbCoords]
-    : [stbCoords, ...inner, staCoords];
+  // Missing or unrelated geometry: draw a straight segment instead of a wrong path
+  if (!best || Math.max(best.pa.km, best.pb.km) > 0.6 || best.pa.pos === best.pb.pos) {
+    return { coords: [a, b], km: haversineKm(a, b) * 1.2, lineEnd: null };
+  }
+  const coords = sliceBetween(best.coords, best.pa, best.pb);
+  // End of the line in the direction of travel, used to name the "dirección"
+  const lineEnd = best.pa.pos < best.pb.pos ? best.coords[best.coords.length - 1] : best.coords[0];
+  return { coords, km: pathKm(coords), lineEnd };
 }
 
-interface Paso {
-  icono: string;
-  texto: string;
-  duracion: number;
+interface Leg {
+  line: string;
+  from: StationFeature;
+  to: StationFeature;
+  coords: LngLat[];
+  min: number;
+  lineEnd: LngLat | null;
+}
+
+interface Plan {
+  stA: StationFeature;
+  stB: StationFeature;
+  walkA: number;
+  walkB: number;
+  legs: Leg[];
+  total: number;
 }
 
 export async function GET(request: NextRequest) {
@@ -148,233 +142,167 @@ export async function GET(request: NextRequest) {
   const olat = parseFloat(sp.get("olat") ?? "");
   const dlng = parseFloat(sp.get("dlng") ?? "");
   const dlat = parseFloat(sp.get("dlat") ?? "");
-  const mode = sp.get("mode") ?? "subte";
 
   if (!isFinite(olng) || !isFinite(olat) || !isFinite(dlng) || !isFinite(dlat)) {
     return NextResponse.json({ error: "Faltan parámetros" }, { status: 400 });
   }
 
   const ds = path.join(process.cwd(), "public", "datasets");
-  const file =
-    mode === "subte"
-      ? path.join(ds, "subte", "estaciones_de_subte.geojson")
-      : mode === "trenes"
-        ? path.join(ds, "trenes", "estaciones_ferroviarias.geojson")
-        : null;
-
-  if (!file) {
-    return NextResponse.json({ error: "Modo no soportado" }, { status: 400 });
-  }
+  const cfg = CFG;
+  const origin: LngLat = [olng, olat];
+  const dest: LngLat = [dlng, dlat];
 
   try {
-    const geojson = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      features: StationFeature[];
-    };
-    const stations = geojson.features.filter(
-      (f) => f.geometry?.type === "Point",
-    );
+    // Premetro ships in the subte format as line "P" (scripts/build-trenes.py),
+    // so E <-> Premetro transfers come out of the same search
+    const stations = [
+      ...loadJson<{ features: StationFeature[] }>(path.join(ds, "subte", "estaciones_de_subte.geojson")).features,
+      ...loadJson<{ features: StationFeature[] }>(path.join(ds, "premetro", "estaciones.geojson")).features,
+    ].filter((f) => f.geometry?.type === "Point");
+    const net = [
+      ...loadJson<{ features: NetLineFeature[] }>(path.join(ds, "subte", "red_subte.geojson")).features,
+      ...loadJson<{ features: NetLineFeature[] }>(path.join(ds, "premetro", "red.geojson")).features,
+    ].filter((f) => f.geometry?.type === "LineString");
 
-    const { st: stA, km: kmA } = nearest(stations, olng, olat);
-    const { st: stB, km: kmB } = nearest(stations, dlng, dlat);
-
-    const nameA = stationName(stA);
-    const nameB = stationName(stB);
-    const lineA = lineLabel(stA);
-    const lineB = lineLabel(stB);
-    const toMin = walkMin(kmA);
-    const fromMin = walkMin(kmB);
-
-    const steps: Paso[] = [];
-
-    steps.push({
-      icono: "🚶",
-      texto: `Caminar ${toMin} min hasta ${nameA}`,
-      duracion: toMin,
-    });
-
-    if (mode === "subte") {
-      const lineALabel = `Línea ${lineA}`;
-      if (lineA === lineB) {
-        const legDist = haversineDist(
-          stA.geometry.coordinates[0],
-          stA.geometry.coordinates[1],
-          stB.geometry.coordinates[0],
-          stB.geometry.coordinates[1],
-        );
-        const legMin = Math.max(3, Math.round(legDist * 2.5));
-        steps.push({
-          icono: "🚇",
-          texto: `Tomar ${lineALabel} hasta ${nameB}`,
-          duracion: legMin,
-        });
-      } else {
-        const transfer = findTransfer(stations, lineA, lineB);
-        if (transfer) {
-          const tNameA = stationName(transfer.ta);
-          const tNameB = stationName(transfer.tb);
-          const leg1Dist = haversineDist(
-            stA.geometry.coordinates[0],
-            stA.geometry.coordinates[1],
-            transfer.ta.geometry.coordinates[0],
-            transfer.ta.geometry.coordinates[1],
-          );
-          const leg2Dist = haversineDist(
-            transfer.tb.geometry.coordinates[0],
-            transfer.tb.geometry.coordinates[1],
-            stB.geometry.coordinates[0],
-            stB.geometry.coordinates[1],
-          );
-          steps.push({
-            icono: "🚇",
-            texto: `Tomar Línea ${lineA} hasta ${tNameA}`,
-            duracion: Math.max(2, Math.round(leg1Dist * 2.5)),
-          });
-          steps.push({
-            icono: "🔄",
-            texto: `Combinar en ${tNameB} con Línea ${lineB}`,
-            duracion: 3,
-          });
-          steps.push({
-            icono: "🚇",
-            texto: `Tomar Línea ${lineB} hasta ${nameB}`,
-            duracion: Math.max(2, Math.round(leg2Dist * 2.5)),
-          });
-        } else {
-          const legDist = haversineDist(
-            stA.geometry.coordinates[0],
-            stA.geometry.coordinates[1],
-            stB.geometry.coordinates[0],
-            stB.geometry.coordinates[1],
-          );
-          steps.push({
-            icono: "🚇",
-            texto: `Tomar Línea ${lineA} y combinar con Línea ${lineB} hacia ${nameB}`,
-            duracion: Math.max(5, Math.round(legDist * 2.5)),
-          });
-        }
-      }
-    } else {
-      // Tren
-      const cleanLine = String(stA.properties.linea ?? "")
-        .split(",")[0]
-        .trim();
-      const ramal = String(stA.properties.ramal ?? "");
-      const ramalShort = ramal ? ` — ramal ${ramal.split(" / ")[0].split(" - ")[0]}` : "";
-      const legDist = haversineDist(
-        stA.geometry.coordinates[0],
-        stA.geometry.coordinates[1],
-        stB.geometry.coordinates[0],
-        stB.geometry.coordinates[1],
+    const lineFeatures = (line: string) => net.filter((f) => f.properties.nombre === `Linea ${line}`);
+    const ride = (line: string, from: StationFeature, to: StationFeature): Leg => {
+      const { coords, km, lineEnd } = rideGeometry(
+        lineFeatures(line),
+        from.geometry.coordinates,
+        to.geometry.coordinates,
       );
-      steps.push({
-        icono: "🚂",
-        texto: `Tomar ${cleanLine}${ramalShort} hasta ${nameB}`,
-        duracion: Math.max(5, Math.round(legDist * 1.8)),
-      });
-    }
+      return { line, from, to, coords, lineEnd, min: Math.max(cfg.minRide, Math.round(km * cfg.rideMinPerKm)) };
+    };
 
-    steps.push({
-      icono: "🚶",
-      texto: `Caminar ${fromMin} min hasta el destino`,
-      duracion: fromMin,
-    });
-
-    // Build transit network geometry — exact segment + walking overlays
-    let transitGeo: { type: "FeatureCollection"; features: NetLineFeature[] } | null = null;
-    try {
-      const geoFeatures: NetLineFeature[] = [];
-
-      // Walking: origin → nearest station
-      geoFeatures.push({
-        type: "Feature",
-        geometry: { type: "LineString", coordinates: [[olng, olat], stA.geometry.coordinates] },
-        properties: { isWalk: true },
-      });
-
-      if (mode === "subte") {
-        const netFile = path.join(ds, "subte", "red_subte.geojson");
-        const netData = JSON.parse(fs.readFileSync(netFile, "utf8")) as { features: NetLineFeature[] };
-        const transfer = lineA !== lineB ? findTransfer(stations, lineA, lineB) : null;
-
-        if (lineA === lineB || !transfer) {
-          const coords = sliceLineToSegment(
-            netData.features.filter((f) => f.properties.nombre === `Linea ${lineA}`),
-            stA.geometry.coordinates,
-            stB.geometry.coordinates,
-          );
-          if (coords.length >= 2) {
-            geoFeatures.push({
-              type: "Feature",
-              geometry: { type: "LineString", coordinates: coords },
-              properties: { lineColor: SUBTE_NET_COLORS[`Linea ${lineA}`] ?? "#00aeef" },
-            });
-          }
+    // Try every combination of nearby boarding/alighting stations and keep the fastest
+    let best: Plan | null = null;
+    for (const o of kNearest(stations, origin, CANDIDATES)) {
+      for (const d of kNearest(stations, dest, CANDIDATES)) {
+        if (o.st === d.st) continue;
+        let legs: Leg[];
+        const lA = lineLabel(o.st);
+        const lB = lineLabel(d.st);
+        if (lA === lB) {
+          legs = [ride(lA, o.st, d.st)];
         } else {
-          const coordsA = sliceLineToSegment(
-            netData.features.filter((f) => f.properties.nombre === `Linea ${lineA}`),
-            stA.geometry.coordinates,
-            transfer.ta.geometry.coordinates,
-          );
-          if (coordsA.length >= 2) {
-            geoFeatures.push({
-              type: "Feature",
-              geometry: { type: "LineString", coordinates: coordsA },
-              properties: { lineColor: SUBTE_NET_COLORS[`Linea ${lineA}`] ?? "#00aeef" },
-            });
-          }
-          // Transfer walking connection
-          geoFeatures.push({
-            type: "Feature",
-            geometry: {
-              type: "LineString",
-              coordinates: [transfer.ta.geometry.coordinates, transfer.tb.geometry.coordinates],
-            },
-            properties: { isWalk: true },
-          });
-          const coordsB = sliceLineToSegment(
-            netData.features.filter((f) => f.properties.nombre === `Linea ${lineB}`),
-            transfer.tb.geometry.coordinates,
-            stB.geometry.coordinates,
-          );
-          if (coordsB.length >= 2) {
-            geoFeatures.push({
-              type: "Feature",
-              geometry: { type: "LineString", coordinates: coordsB },
-              properties: { lineColor: SUBTE_NET_COLORS[`Linea ${lineB}`] ?? "#00aeef" },
-            });
-          }
+          const t = findTransfer(stations, lA, lB);
+          if (!t) continue;
+          legs = [ride(lA, o.st, t.ta), ride(lB, t.tb, d.st)];
         }
-      } else if (mode === "trenes") {
-        const netFile = path.join(ds, "trenes", "red-de-ferrocarril.geojson");
-        const netData = JSON.parse(fs.readFileSync(netFile, "utf8")) as { features: NetLineFeature[] };
-        const linea2NameA = lineA.split(" , ")[0].trim();
-        const coords = sliceLineToSegment(
-          netData.features.filter((f) => f.properties.linea_2 === linea2NameA),
-          stA.geometry.coordinates,
-          stB.geometry.coordinates,
-        );
-        if (coords.length >= 2) {
-          geoFeatures.push({
-            type: "Feature",
-            geometry: { type: "LineString", coordinates: coords },
-            properties: { lineColor: TREN_NET_COLORS[linea2NameA] ?? "#2dd4bf" },
-          });
+        const walkA = walkMinEstimate(o.km);
+        const walkB = walkMinEstimate(d.km);
+        const total =
+          walkA +
+          walkB +
+          legs.reduce((sum, l) => sum + l.min + cfg.waitMin, 0) +
+          (legs.length - 1) * cfg.transferMin;
+        if (!best || total < best.total) {
+          best = { stA: o.st, stB: d.st, walkA, walkB, legs, total };
         }
       }
-
-      // Walking: nearest station → destination
-      geoFeatures.push({
-        type: "Feature",
-        geometry: { type: "LineString", coordinates: [stB.geometry.coordinates, [dlng, dlat]] },
-        properties: { isWalk: true },
-      });
-
-      transitGeo = { type: "FeatureCollection", features: geoFeatures };
-    } catch {
-      // transitGeo stays null, steps still returned
     }
 
-    return NextResponse.json({ steps, stationA: nameA, stationB: nameB, lineA, lineB, transitGeo });
+    if (!best) {
+      return NextResponse.json(
+        { error: "No hay estaciones conectadas cerca del origen y destino" },
+        { status: 404 },
+      );
+    }
+
+    const { stA, stB, legs } = best;
+    const icon = "🚇";
+    const lineName = (line: string) => (line === "P" ? "Premetro" : `Línea ${line}`);
+    const colorOf = (line: string) => SUBTE_NET_COLORS[`Linea ${line}`] ?? "#00aeef";
+    const onLine = (line: string) => stations.filter((st) => lineLabel(st) === line);
+    const terminal = (leg: Leg): string | null => {
+      if (!leg.lineEnd) return null;
+      const t = kNearest(onLine(leg.line), leg.lineEnd, 1)[0];
+      return t && t.km < 1 && t.st !== leg.from ? stationName(t.st) : null;
+    };
+
+    // Board/alight points are where the ride geometry starts/ends (on the track)
+    const boardAt = legs[0].coords[0];
+    const lastLeg = legs[legs.length - 1];
+    const alightAt = lastLeg.coords[lastLeg.coords.length - 1];
+
+    // Real street walks for the access, transfer and egress legs
+    const [walkIn, walkOut, ...walkTransfers] = await Promise.all([
+      footRoute(origin, boardAt),
+      footRoute(alightAt, dest),
+      ...legs.slice(1).map((leg, i) =>
+        legs[i].to === leg.from
+          ? Promise.resolve(null)
+          : footRoute(legs[i].coords[legs[i].coords.length - 1], leg.coords[0]),
+      ),
+    ]);
+    const walkA = walkIn?.min ?? best.walkA;
+    const walkB = walkOut?.min ?? best.walkB;
+    const total = best.total - best.walkA - best.walkB + walkA + walkB;
+
+    const steps: Paso[] = [
+      { icono: "🚶", texto: `Caminar ${walkA} min hasta la estación ${stationName(stA)}`, duracion: walkA },
+    ];
+    const features: RutaFeature[] = [walkFeature(walkIn?.coords ?? [origin, boardAt])];
+    const stops: RutaFeature[] = [stopFeature(boardAt, "board", stationName(stA), colorOf(legs[0].line))];
+
+    legs.forEach((leg, i) => {
+      if (i > 0) {
+        const prev = legs[i - 1];
+        const prevEnd = prev.coords[prev.coords.length - 1];
+        // Same physical station across lines/datasets, even if spelled differently
+        const sameStation =
+          prev.to === leg.from || stationName(prev.to).toLowerCase() === stationName(leg.from).toLowerCase();
+        steps.push({
+          icono: "🔄",
+          texto: sameStation
+            ? `Combinar con ${lineName(leg.line)}`
+            : `Caminar a la estación ${stationName(leg.from)} y combinar con ${lineName(leg.line)}`,
+          duracion: cfg.transferMin,
+        });
+        if (!sameStation) {
+          features.push(walkFeature(walkTransfers[i - 1]?.coords ?? [prevEnd, leg.coords[0]]));
+        }
+        // One marker per transfer: the two platforms are a few meters apart
+        stops.push(
+          stopFeature(
+            prevEnd,
+            "transfer",
+            sameStation ? stationName(leg.from) : `${stationName(prev.to)} → ${stationName(leg.from)}`,
+            colorOf(leg.line),
+          ),
+        );
+      }
+      const dir = terminal(leg);
+      steps.push({
+        icono: icon,
+        texto: `Tomar ${lineName(leg.line)} en ${stationName(leg.from)}${dir ? ` dirección ${dir}` : ""}`,
+        duracion: leg.min + cfg.waitMin,
+        linea: leg.line,
+        color: colorOf(leg.line),
+      });
+      steps.push({
+        icono: "⬇️",
+        texto: `Bajarse en ${stationName(leg.to)}`,
+        duracion: 0,
+        color: colorOf(leg.line),
+      });
+      features.push(lineFeature(leg.coords, { lineColor: colorOf(leg.line) }));
+    });
+
+    steps.push({ icono: "🚶", texto: `Caminar ${walkB} min hasta el destino`, duracion: walkB });
+    features.push(walkFeature(walkOut?.coords ?? [alightAt, dest]));
+    stops.push(stopFeature(alightAt, "alight", stationName(stB), colorOf(lastLeg.line)));
+
+    return NextResponse.json({
+      steps,
+      totalMin: total,
+      stationA: stationName(stA),
+      stationB: stationName(stB),
+      lineA: legs[0].line,
+      lineB: lastLeg.line,
+      // Stops go last so they paint above the lines
+      transitGeo: { type: "FeatureCollection", features: [...features, ...stops] },
+    });
   } catch (err) {
     return NextResponse.json(
       { error: "Error al buscar estaciones", detail: String(err) },

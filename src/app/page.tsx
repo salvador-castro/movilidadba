@@ -60,7 +60,9 @@ export default function Home() {
     type: "FeatureCollection";
     features: {
       type: "Feature";
-      geometry: { type: "LineString"; coordinates: [number, number][] };
+      geometry:
+        | { type: "LineString"; coordinates: [number, number][] }
+        | { type: "Point"; coordinates: [number, number] };
       properties: Record<string, unknown>;
     }[];
   } | null>(null);

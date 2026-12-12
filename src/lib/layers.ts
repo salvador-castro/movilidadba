@@ -70,8 +70,8 @@ export const LAYERS: LayerMeta[] = [
   {
     key: "premetro",
     label: "Premetro",
-    description: "Linea E2",
-    color: "#c084fc",
+    description: "Linea E2 y estaciones",
+    color: "#F38733",
     emoji: "\u{1F68A}",
     kind: "estatico",
     defaultOn: false,

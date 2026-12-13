@@ -45,8 +45,9 @@ export async function GET(request: NextRequest) {
       }),
     );
   } catch (err) {
+    console.error("/api/ruta/tren", err);
     return NextResponse.json(
-      { error: "Error al buscar trenes", detail: String(err) },
+      { error: "Error al buscar trenes" },
       { status: 500 },
     );
   }

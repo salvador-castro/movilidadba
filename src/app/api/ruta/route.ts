@@ -75,8 +75,9 @@ export async function GET(request: NextRequest) {
       steps,
     });
   } catch (err) {
+    console.error("/api/ruta", err);
     return NextResponse.json(
-      { error: "Error al calcular la ruta", detail: String(err) },
+      { error: "Error al calcular la ruta" },
       { status: 502 },
     );
   }

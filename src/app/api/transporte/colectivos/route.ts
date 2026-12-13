@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { fetchTransporte } from "@/lib/transporte";
+import { cached, fetchTransporte } from "@/lib/transporte";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,10 +27,14 @@ export async function GET(request: NextRequest) {
   const linea = request.nextUrl.searchParams.get("linea")?.trim().toLowerCase();
 
   try {
-    const data = await fetchTransporte<Vehiculo[]>(
-      "colectivos/vehiclePositionsSimple",
-      {},
-      { retries: 2, timeoutMs: 14000 },
+    // Una sola descarga de la flota completa cada 10 s por instancia, compartida
+    // entre todos los usuarios y filtros de línea (el filtro se aplica después).
+    const data = await cached("colectivos:flota", 10_000, () =>
+      fetchTransporte<Vehiculo[]>(
+        "colectivos/vehiclePositionsSimple",
+        {},
+        { retries: 2, timeoutMs: 14000 },
+      ),
     );
 
     const vehiculos = Array.isArray(data) ? data : [];
@@ -66,8 +70,9 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (err) {
+    console.error("/api/transporte/colectivos", err);
     return NextResponse.json(
-      { error: "No se pudo obtener colectivos", detail: String(err) },
+      { error: "No se pudo obtener colectivos" },
       { status: 502 },
     );
   }

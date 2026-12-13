@@ -13,7 +13,9 @@ export const config = {
      * - _next/static, _next/image
      * - favicon, archivos de imagen
      * - /datasets (GeoJSON estaticos)
+     * - /api (no usan la sesion de Supabase; evita un getUser() por request,
+     *   incluido el polling de colectivos y EcoBici)
      */
-    "/((?!_next/static|_next/image|favicon.ico|datasets|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|datasets|api/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

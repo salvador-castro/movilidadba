@@ -287,6 +287,14 @@ export default function ControlPanel({
   const [favABorrar, setFavABorrar] = useState<string | null>(null);
   const [favError, setFavError] = useState<string | null>(null);
 
+  // "¿Eliminar?" se desarma solo a los 3 s: en Safari iOS los botones no toman
+  // foco al tocarlos, así que el onBlur no alcanza.
+  useEffect(() => {
+    if (!favABorrar) return;
+    const t = setTimeout(() => setFavABorrar(null), 3000);
+    return () => clearTimeout(t);
+  }, [favABorrar]);
+
   async function borrarFavorito(id: string) {
     if (favABorrar !== id) {
       setFavABorrar(id);

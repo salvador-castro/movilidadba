@@ -126,12 +126,14 @@ export default function Home() {
   const guardarFavorito = useCallback(
     async (label: string, address: string) => {
       if (!pendingFav) return;
-      await supabase.from("favoritos").insert({
+      const { error } = await supabase.from("favoritos").insert({
         label,
         address: address || null,
         lng: pendingFav.lng,
         lat: pendingFav.lat,
       });
+      // SaveFavModal muestra el error y queda abierto para reintentar
+      if (error) throw new Error("No se pudo guardar el domicilio.");
       setPendingFav(null);
       await cargarFavoritos();
     },
@@ -139,9 +141,11 @@ export default function Home() {
   );
 
   const eliminarFavorito = useCallback(
-    async (id: string) => {
-      await supabase.from("favoritos").delete().eq("id", id);
+    async (id: string): Promise<boolean> => {
+      const { error } = await supabase.from("favoritos").delete().eq("id", id);
+      if (error) return false;
       await cargarFavoritos();
+      return true;
     },
     [supabase, cargarFavoritos],
   );

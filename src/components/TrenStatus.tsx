@@ -17,6 +17,7 @@ const LINEAS: { id: string; label: string; color: string }[] = [
   { id: "BelgranoS", label: "Belgrano Sur", color: "#8b6a3e" },
   { id: "Roca", label: "Roca", color: "#00aeef" },
   { id: "Urquiza", label: "Urquiza", color: "#6a1b9a" },
+  { id: "TrenDeLaCosta", label: "Tren de la Costa", color: "#0d9488" },
 ];
 
 export default function TrenStatus() {

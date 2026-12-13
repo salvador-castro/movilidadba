@@ -333,6 +333,9 @@ export default function ControlPanel({
   const calcSeq = useRef(0);
   const calcAbort = useRef<AbortController | null>(null);
   const colectivoSeq = useRef(0);
+  // Secuencia por campo: una respuesta vieja del geocoder no pisa una búsqueda nueva
+  const geoSeqA = useRef(0);
+  const geoSeqB = useRef(0);
 
   /** Cancela cálculos en vuelo y borra resultados y geometrías del mapa. */
   function limpiarResultados() {
@@ -383,9 +386,11 @@ export default function ControlPanel({
   }
 
   async function geocodearA(text: string) {
+    const id = ++geoSeqA.current;
     setGeocodingA(true);
     setRouteErr(null);
     const coords = await geocodeAddr(text);
+    if (id !== geoSeqA.current) return;
     setGeocodingA(false);
     if (coords) {
       setCoordsA(coords);
@@ -397,9 +402,11 @@ export default function ControlPanel({
   }
 
   async function geocodearB(text: string) {
+    const id = ++geoSeqB.current;
     setGeocodingB(true);
     setRouteErr(null);
     const coords = await geocodeAddr(text);
+    if (id !== geoSeqB.current) return;
     setGeocodingB(false);
     if (coords) {
       setCoordsB(coords);
@@ -466,8 +473,18 @@ export default function ControlPanel({
         };
         type EstRes = { steps?: Paso[]; totalMin?: number; transitGeo?: TransitGeo };
         // All modes in parallel so card times match the step-by-step and selecting is instant
-        const [data, bici, subte, tren, colectivo] = await Promise.all([
-          getJson<RouteRes>(`/api/ruta?${q}&mode=foot`),
+        // La caminata se pide aparte para conservar el mensaje de error de la API
+        const pedirCaminata = async (): Promise<{ ok: boolean; body: RouteRes | null }> => {
+          try {
+            const r = await fetch(`/api/ruta?${q}&mode=foot`, { signal: ctrl.signal });
+            const body = (await r.json().catch(() => null)) as RouteRes | null;
+            return { ok: r.ok, body };
+          } catch {
+            return { ok: false, body: null };
+          }
+        };
+        const [caminata, bici, subte, tren, colectivo] = await Promise.all([
+          pedirCaminata(),
           // USIG's bike router is flaky; fall back to the OSRM bike profile
           getJson<RouteRes>(`/api/ruta/bici?${q}`).then(
             (r) => r ?? getJson<RouteRes>(`/api/ruta?${q}&mode=bike`),
@@ -478,6 +495,8 @@ export default function ControlPanel({
         ]);
         // Otro cálculo (o una edición del origen/destino) reemplazó a este
         if (id !== calcSeq.current) return;
+        const data = caminata.ok ? caminata.body : null;
+        const errorCaminata = caminata.body?.error;
         {
           // Si la caminata falla, los demás modos siguen siendo válidos: se
           // estima distancia/tiempo en línea recta para las heurísticas.
@@ -538,7 +557,7 @@ export default function ControlPanel({
             minutos: minutos[m.id] ?? m.calcMin(distKm, walkMin),
           })).sort((a, b) => a.minutos - b.minutos);
           if (modos.length) setModosResult(modos);
-          else setRouteErr(data?.error ?? "No se pudo calcular la ruta.");
+          else setRouteErr(errorCaminata ?? "No se pudo calcular la ruta.");
         }
       } catch {
         if (id === calcSeq.current) setRouteErr("Error de conexión al calcular la ruta.");
@@ -573,6 +592,9 @@ export default function ControlPanel({
   };
 
   function seleccionarModo(modo: { id: string; layerKey: LayerKey | null }) {
+    // Una línea de colectivo pedida antes no debe pisar el modo recién elegido
+    colectivoSeq.current++;
+    setFetchingTransit(false);
     setModoSel(modo.id);
     setTransitSteps(null);
     setColectivoSel(null);
@@ -724,6 +746,8 @@ export default function ControlPanel({
                   onChange={(e) => {
                     setTextA(e.target.value);
                     setCoordsA(null);
+                    geoSeqA.current++;
+                    setGeocodingA(false);
                     sugA.setShow(true);
                     limpiarResultados();
                   }}
@@ -781,6 +805,8 @@ export default function ControlPanel({
                   onChange={(e) => {
                     setTextB(e.target.value);
                     setCoordsB(null);
+                    geoSeqB.current++;
+                    setGeocodingB(false);
                     sugB.setShow(true);
                     limpiarResultados();
                   }}

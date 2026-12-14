@@ -76,6 +76,32 @@ export function IconSwap(p: IconProps) {
   );
 }
 
+export function IconDireccion(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 21s-6-5.5-6-10.5a6 6 0 0112 0C18 15.5 12 21 12 21z" />
+      <circle cx="12" cy="10.5" r="2" />
+    </Svg>
+  );
+}
+
+export function IconEsquina(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
+    </Svg>
+  );
+}
+
+export function IconLugar(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 21V9l8-5 8 5v12" />
+      <path d="M9 21v-6h6v6" />
+    </Svg>
+  );
+}
+
 export const MODO_ICON: Record<Modo, (p: IconProps) => React.ReactElement> = {
   pie: IconPie,
   bici: IconBici,

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { estaEnCaba } from "@/lib/geo";
+import { TtlCache, buscarLugares, esIdEpok, parseUsig, prolijo, resolverLugar, type LugarEpok } from "@/lib/usig";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,82 @@ const REVERSE =
 interface DireccionNormalizada {
   cod_partido?: string;
   direccion?: string;
+  /** "calle" | "calle_altura" | "calle_y_calle" (respuesta real del normalizador) */
+  tipo?: string;
   coordenadas?: { x: string | number; y: string | number };
+}
+
+interface SugerenciaApi {
+  /** Texto a geocodificar (o el nombre del lugar) */
+  label: string;
+  display: string;
+  desc: string;
+  /** calle = sin altura: hay que completarla antes de geocodificar */
+  tipo: "direccion" | "esquina" | "calle" | "lugar";
+  /** id de EPOK: se resuelve con ?lugar= */
+  lugarId?: string;
+}
+
+const sugCache = new TtlCache<SugerenciaApi[]>(10 * 60 * 1000);
+
+/** "CORRIENTES AV. 1800, CABA" → "CORRIENTES AV. 1800" */
+const sinLocalidad = (dir: string) => {
+  const i = dir.lastIndexOf(",");
+  return i > 0 ? dir.slice(0, i).trim() : dir;
+};
+
+/** Direcciones y esquinas con el normalizador; si cuelga, el host REST viejo (solo calle + altura). */
+async function sugerirDirecciones(texto: string): Promise<SugerenciaApi[]> {
+  try {
+    const res = await fetch(
+      `${NORMALIZADOR}/?direccion=${encodeURIComponent(texto)}&maxOptions=6`,
+      { cache: "no-store", signal: AbortSignal.timeout(2500) },
+    );
+    const data = (await res.json()) as { direccionesNormalizadas?: DireccionNormalizada[] };
+    return (data.direccionesNormalizadas ?? [])
+      .filter((d) => d.cod_partido === "caba" && d.direccion)
+      .slice(0, 5)
+      .map((d) => {
+        const tipo = d.tipo === "calle_y_calle" ? "esquina" : d.tipo === "calle" ? "calle" : "direccion";
+        return {
+          label: d.direccion as string,
+          display: sinLocalidad(d.direccion as string),
+          desc: { esquina: "Esquina · CABA", calle: "Calle · sumá la altura o una esquina", direccion: "Dirección · CABA" }[tipo],
+          tipo,
+        } satisfies SugerenciaApi;
+      });
+  } catch {
+    const data = await wsNormalizar(texto).catch(() => null);
+    return (data?.Normalizacion?.DireccionesCalleAltura?.direcciones ?? []).slice(0, 5).map((d) => ({
+      label: `${d.Calle} ${d.Altura}, CABA`,
+      display: `${d.Calle} ${d.Altura}`,
+      desc: "Dirección · CABA",
+      tipo: "direccion",
+    }));
+  }
+}
+
+// Clases de EPOK que no son un destino (hay un punto WiFi por cada estación)
+const CLASES_EXCLUIDAS = /^puntos_wifi\|/;
+
+/** Sin duplicados (mismo nombre y clase) ni clases que no sirven como destino; hasta 5. */
+function lugaresUtiles(ls: LugarEpok[]): SugerenciaApi[] {
+  const vistos = new Set<string>();
+  const out: SugerenciaApi[] = [];
+  for (const l of ls) {
+    if (CLASES_EXCLUIDAS.test(l.id)) continue;
+    const s = sugerenciaLugar(l);
+    const k = `${s.display.toLowerCase()}|${s.desc}`;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    out.push(s);
+  }
+  return out.slice(0, 5);
+}
+
+function sugerenciaLugar(l: LugarEpok): SugerenciaApi {
+  const nombre = prolijo(l.nombre);
+  return { label: nombre, display: nombre, desc: l.clase, tipo: "lugar", lugarId: l.id };
 }
 type UsigReverse = {
   puerta?: string;
@@ -90,17 +166,12 @@ async function normalizadorGeocodificar(
 
 const geocodeCache = new Map<string, { label: string; lat: number; lng: number } | null>();
 
-/** El geocoder USIG a veces envuelve la respuesta en parentesis: ({...}). */
-function parseUsig<T>(text: string): T {
-  let t = text.trim();
-  if (t.startsWith("(") && t.endsWith(")")) t = t.slice(1, -1);
-  return JSON.parse(t) as T;
-}
-
 /**
  * Geocodificador (proxy del servicio USIG del GCBA).
  *  - Directo:  ?direccion=Av. Cabildo 1234   -> { label, lat, lng }
  *  - Inverso:  ?lat=-34.6&lng=-58.4          -> { label, lat, lng }
+ *  - Sugerencias: ?sugerencias=texto         -> { resultados: [{ label, display, desc, tipo, lugarId? }] }
+ *  - Lugar EPOK:  ?lugar=<id>                -> { label, lat, lng }
  */
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
@@ -110,36 +181,36 @@ export async function GET(request: NextRequest) {
   const sugerencias = sp.get("sugerencias")?.trim();
 
   try {
-    // --- Sugerencias rápidas (sin geocodificar) ---
+    // --- Lugar de EPOK elegido en el autocompletado ---
+    const lugar = sp.get("lugar")?.trim();
+    if (lugar) {
+      if (!esIdEpok(lugar)) {
+        return NextResponse.json({ error: "Lugar inválido" }, { status: 400 });
+      }
+      const hit = await resolverLugar(lugar);
+      if (!hit || !estaEnCaba(hit.lng, hit.lat)) {
+        return NextResponse.json({ error: "No se encontró ese lugar en CABA" }, { status: 404 });
+      }
+      return NextResponse.json({ label: prolijo(hit.label), lat: hit.lat, lng: hit.lng });
+    }
+
+    // --- Sugerencias: direcciones, esquinas ("X y Y") y lugares ---
     if (sugerencias) {
       if (sugerencias.length < 3) return NextResponse.json({ resultados: [] });
-      let dirs: string[] = [];
-      try {
-        // Short timeout: when the normalizador is down it hangs instead of failing
-        const res = await fetch(
-          `${NORMALIZADOR}/?direccion=${encodeURIComponent(sugerencias)}&maxOptions=6`,
-          { cache: "no-store", signal: AbortSignal.timeout(2500) },
-        );
-        const data = (await res.json()) as {
-          direccionesNormalizadas?: DireccionNormalizada[];
-        };
-        dirs = (data.direccionesNormalizadas ?? [])
-          .filter((d) => d.cod_partido === "caba" && d.direccion)
-          .map((d) => d.direccion as string);
-      } catch {
-        const data = await wsNormalizar(sugerencias).catch(() => null);
-        dirs = (data?.Normalizacion?.DireccionesCalleAltura?.direcciones ?? []).map(
-          (d) => `${d.Calle} ${d.Altura}, CABA`,
-        );
-      }
-      const resultados = dirs
-        .map((dir) => {
-          // "CASEROS AV. 2714, CABA" → label: full string, display: address part, desc: "Ciudad Autónoma de Buenos Aires"
-          const lastComma = dir.lastIndexOf(",");
-          const display = lastComma > 0 ? dir.slice(0, lastComma).trim() : dir;
-          return { label: dir, display, desc: "Ciudad Autónoma de Buenos Aires" };
-        })
-        .slice(0, 5);
+      const key = sugerencias.toUpperCase();
+      const cached = sugCache.get(key);
+      if (cached) return NextResponse.json({ resultados: cached });
+      // En paralelo y con timeout corto: si un servicio cuelga, el otro alcanza
+      const [dirs, lugares] = await Promise.all([
+        sugerirDirecciones(sugerencias).catch(() => [] as SugerenciaApi[]),
+        buscarLugares(sugerencias, 10, 2500)
+          .then(lugaresUtiles)
+          .catch(() => [] as SugerenciaApi[]),
+      ]);
+      // Con número o "y" se busca una dirección o esquina: van primero
+      const pareceDireccion = /\d|\s(y|e)\s/i.test(sugerencias);
+      const resultados = (pareceDireccion ? [...dirs, ...lugares] : [...lugares, ...dirs]).slice(0, 7);
+      if (dirs.length || lugares.length) sugCache.set(key, resultados);
       return NextResponse.json({ resultados });
     }
 

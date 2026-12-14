@@ -233,10 +233,12 @@ export default function Home() {
     setVisibility((v) => ({ ...v, [key]: !v[key] }));
   }, []);
 
-  const buscarDireccion = useCallback(async (direccion: string) => {
+  const buscarDireccion = useCallback(async (direccion: string, lugarId?: string) => {
     try {
       const res = await fetch(
-        `/api/geocoder?direccion=${encodeURIComponent(direccion)}`,
+        lugarId
+          ? `/api/geocoder?lugar=${encodeURIComponent(lugarId)}`
+          : `/api/geocoder?direccion=${encodeURIComponent(direccion)}`,
       );
       const data = await res.json();
       if (!res.ok) return { ok: false, message: data.error as string };

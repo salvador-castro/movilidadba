@@ -7,18 +7,35 @@ Builds train and premetro datasets from OpenStreetMap (Overpass API):
   public/datasets/premetro/red.geojson     subte-style network ("Linea P") so it can be combined with the E
   public/datasets/premetro/estaciones.geojson
 
+Each ramal also gets its headway per time band ("frecuencia", see
+scripts/franjas.py) from the BA Data trains GTFS
+(https://data.buenosaires.gob.ar/dataset/trenes-gtfs). Ramales without a GTFS
+route (Belgrano Norte, Urquiza and a few short services) get none, and the API
+falls back to a fixed wait for them.
+
 Usage:
   python3 scripts/build-trenes.py              # queries Overpass directly
   python3 scripts/build-trenes.py osm.json     # or a saved Overpass response
                                                # (print the query with --query)
+  ... --gtfs trenes-gtfs.zip                   # add headways from the GTFS
+  python3 scripts/build-trenes.py --solo-frecuencias trenes-gtfs.zip
+                                               # only refresh headways in recorridos.json
 """
 
+import csv
+import io
 import json
 import math
+import os
 import re
 import sys
 import urllib.parse
 import urllib.request
+import zipfile
+from collections import defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from franjas import intervalos, minutos  # noqa: E402
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
 BBOX = "-35.2,-59.2,-34.2,-58.0"
@@ -36,6 +53,53 @@ LINE_COLORS = {
     "Tren de la Costa": "#0d9488",
 }
 PREMETRO_COLOR = "#F38733"  # OSM colour tag of the Premetro E2 routes
+
+RECORRIDOS = "public/datasets/trenes/recorridos.json"
+
+# OSM ramal (line, ramal) -> (route_id, direction_id) in the trains GTFS.
+# direction_id 0 runs from the first terminal of route_long_name to the second.
+GTFS_RAMALES = {
+    ("Mitre", "Retiro → Tigre"): ("5", "0"),
+    ("Mitre", "Tigre → Retiro"): ("5", "1"),
+    ("Mitre", "Retiro → Bartolomé Mitre"): ("7", "0"),
+    ("Mitre", "Bartolomé Mitre → Retiro"): ("7", "1"),
+    ("Mitre", "Retiro → José León Suárez"): ("9", "0"),
+    ("Mitre", "José León Suárez → Retiro"): ("9", "1"),
+    ("Mitre", "Victoria → Los Cardales"): ("33", "0"),
+    ("Mitre", "Los Cardales → Victoria"): ("33", "1"),
+    ("Mitre", "Villa Ballester → Zárate"): ("35", "0"),
+    ("Mitre", "Zárate → Villa Ballester"): ("35", "1"),
+    ("Roca", "Constitución → La Plata"): ("11", "0"),
+    ("Roca", "La Plata → Constitución"): ("11", "1"),
+    ("Roca", "Constitución → Alejandro Korn"): ("17", "0"),
+    ("Roca", "Alejandro Korn → Constitución"): ("17", "1"),
+    ("Roca", "Constitución → Ezeiza"): ("19", "0"),
+    ("Roca", "Ezeiza → Constitución"): ("19", "1"),
+    ("Roca", "Constitución → Cañuelas"): ("43", "0"),
+    ("Roca", "Cañuelas → Constitución"): ("43", "1"),
+    ("Roca", "Ezeiza → Cañuelas"): ("37", "0"),
+    ("Roca", "Cañuelas → Ezeiza"): ("37", "1"),
+    ("Roca", "Cañuelas → Monte"): ("49", "0"),
+    ("Roca", "Monte → Cañuelas"): ("49", "1"),
+    ("Roca", "Alejandro Korn → Chascomús"): ("57", "0"),
+    ("Roca", "Chascomús → Alejandro Korn"): ("57", "1"),
+    ("Roca", "Bosques → Gutiérrez"): ("29", "0"),
+    ("Roca", "Gutiérrez → Bosques"): ("29", "1"),
+    ("Sarmiento", "Once → Moreno"): ("1", "0"),
+    ("Sarmiento", "Moreno → Once"): ("1", "1"),
+    ("Sarmiento", "Moreno → Mercedes"): ("51", "0"),
+    ("Sarmiento", "Mercedes → Moreno"): ("51", "1"),
+    ("Sarmiento", "Merlo → Lobos"): ("53", "0"),
+    ("Sarmiento", "Lobos → Merlo"): ("53", "1"),
+    ("San Martín", "Retiro → Doctor Cabred"): ("65", "0"),
+    ("San Martín", "Doctor Cabred → Retiro"): ("65", "1"),
+    ("Belgrano Sur", "Doctor Antonio Sáenz → González Catán"): ("25", "0"),
+    ("Belgrano Sur", "González Catán → Doctor Antonio Sáenz"): ("25", "1"),
+    ("Belgrano Sur", "Tapiales → Marinos del Crucero General Belgrano"): ("21", "0"),
+    ("Belgrano Sur", "Marinos del Crucero General Belgrano → Tapiales"): ("21", "1"),
+    ("Tren de la Costa", "Avenida Maipú → Delta"): ("41", "0"),
+    ("Tren de la Costa", "Delta → Avenida Maipú"): ("41", "1"),
+}
 
 QUERY = f"""
 [out:json][timeout:180];
@@ -119,9 +183,66 @@ def parse_name(name):
     return linea, ramal.strip() or head
 
 
-def main():
-    if len(sys.argv) > 1:
-        with open(sys.argv[1]) as f:
+def frecuencias_gtfs(path):
+    """(route_id, direction_id) -> headways per band.
+
+    Measured at the station most trips of the route and direction call at: short
+    services and trips from two origins (Mercedes and Luján) would otherwise
+    interleave first-stop departures into a made-up headway."""
+    z = zipfile.ZipFile(path)
+
+    def rows(name):
+        with z.open(name) as f:
+            yield from csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig"))
+
+    cal = list(rows("calendar.txt"))
+    print("GTFS vigente " + ", ".join(sorted({f"{c['start_date']}-{c['end_date']}" for c in cal})), file=sys.stderr)
+    tipos = {
+        c["service_id"]: [t for t, col in (("habil", "monday"), ("sabado", "saturday"), ("domingo", "sunday")) if c[col] == "1"]
+        for c in cal
+    }
+    trips = {t["trip_id"]: t for t in rows("trips.txt")}
+    paso = defaultdict(dict)  # trip -> stop -> departure minutes
+    for st in rows("stop_times.txt"):
+        paso[st["trip_id"]][st["stop_id"]] = minutos(st["departure_time"] or st["arrival_time"])
+    por_ruta = defaultdict(list)
+    for tid, tr in trips.items():
+        if tid in paso:
+            por_ruta[(tr["route_id"], tr["direction_id"])].append(tid)
+    deps = defaultdict(lambda: defaultdict(list))
+    for key, tids in por_ruta.items():
+        cuenta = defaultdict(int)
+        for tid in tids:
+            for sid in paso[tid]:
+                cuenta[sid] += 1
+        hub = max(sorted(cuenta), key=cuenta.get)
+        for tid in tids:
+            if hub in paso[tid]:
+                for tipo in tipos.get(trips[tid]["service_id"], []):
+                    deps[key][tipo].append(paso[tid][hub])
+    return {k: intervalos(v["habil"], v["sabado"], v["domingo"]) for k, v in deps.items()}
+
+
+def add_frecuencias(recorridos, gtfs_path):
+    frec = frecuencias_gtfs(gtfs_path)
+    for it in recorridos:
+        it.pop("frecuencia", None)
+        f = frec.get(GTFS_RAMALES.get((it["linea"], it["ramal"])))
+        if f:
+            it["frecuencia"] = f
+        else:
+            print(f"  sin frecuencia: {it['linea']} {it['ramal']}", file=sys.stderr)
+
+
+def write_recorridos(recorridos):
+    with open(RECORRIDOS, "w") as f:
+        json.dump({"recorridos": recorridos}, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"{len(recorridos)} recorridos de tren", file=sys.stderr)
+
+
+def main(osm_path=None, gtfs_path=None):
+    if osm_path:
+        with open(osm_path) as f:
             elements = json.load(f)["elements"]
     else:
         elements = fetch()
@@ -220,9 +341,9 @@ def main():
         print(f"{len(features)} -> {path}", file=sys.stderr)
 
     recorridos.sort(key=lambda x: (x["linea"], x["ramal"]))
-    with open("public/datasets/trenes/recorridos.json", "w") as f:
-        json.dump({"recorridos": recorridos}, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{len(recorridos)} recorridos de tren", file=sys.stderr)
+    if gtfs_path:
+        add_frecuencias(recorridos, gtfs_path)
+    write_recorridos(recorridos)
 
     write("public/datasets/trenes/red.geojson", [
         {"type": "Feature", "geometry": {"type": "LineString", "coordinates": it["coords"]},
@@ -244,7 +365,18 @@ def main():
 
 
 if __name__ == "__main__":
-    if "--query" in sys.argv:
+    args = sys.argv[1:]
+    if "--query" in args:
         print(QUERY)
+    elif "--solo-frecuencias" in args:
+        with open(RECORRIDOS) as f:
+            existentes = json.load(f)["recorridos"]
+        add_frecuencias(existentes, args[args.index("--solo-frecuencias") + 1])
+        write_recorridos(existentes)
     else:
-        main()
+        gtfs = None
+        if "--gtfs" in args:
+            i = args.index("--gtfs")
+            gtfs = args[i + 1]
+            del args[i : i + 2]
+        main(args[0] if args else None, gtfs)

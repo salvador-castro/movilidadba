@@ -15,6 +15,7 @@ import {
   type Paso,
   type RutaFeature,
 } from "@/lib/ruteo";
+import { cadaMin, esperaDe, frecuenciaSubte, textoCada } from "@/lib/frecuencias";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +42,8 @@ interface StationFeature {
   properties: Record<string, unknown>;
 }
 
+// waitMin only applies to a line missing from frecuencia_subte.csv; the rest
+// wait half the line's average headway of the latest month in that file
 const CFG = { rideMinPerKm: 2.2, waitMin: 4, transferMin: 3, minRide: 2 };
 
 // How many nearby stations to consider at each end
@@ -124,6 +127,9 @@ interface Leg {
   to: StationFeature;
   coords: LngLat[];
   min: number;
+  /** Average headway of the line (null = not in the dataset) */
+  intervalo: number | null;
+  wait: number;
   lineEnd: LngLat | null;
 }
 
@@ -164,6 +170,7 @@ export async function GET(request: NextRequest) {
       ...loadJson<{ features: NetLineFeature[] }>(path.join(ds, "premetro", "red.geojson")).features,
     ].filter((f) => f.geometry?.type === "LineString");
 
+    const frec = frecuenciaSubte().porLinea;
     const lineFeatures = (line: string) => net.filter((f) => f.properties.nombre === `Linea ${line}`);
     const ride = (line: string, from: StationFeature, to: StationFeature): Leg => {
       const { coords, km, lineEnd } = rideGeometry(
@@ -171,7 +178,17 @@ export async function GET(request: NextRequest) {
         from.geometry.coordinates,
         to.geometry.coordinates,
       );
-      return { line, from, to, coords, lineEnd, min: Math.max(cfg.minRide, Math.round(km * cfg.rideMinPerKm)) };
+      const intervalo = frec[line] ?? null;
+      return {
+        line,
+        from,
+        to,
+        coords,
+        lineEnd,
+        min: Math.max(cfg.minRide, Math.round(km * cfg.rideMinPerKm)),
+        intervalo,
+        wait: esperaDe(intervalo, cfg.waitMin),
+      };
     };
 
     // Try every combination of nearby boarding/alighting stations and keep the fastest
@@ -194,7 +211,7 @@ export async function GET(request: NextRequest) {
         const total =
           walkA +
           walkB +
-          legs.reduce((sum, l) => sum + l.min + cfg.waitMin, 0) +
+          legs.reduce((sum, l) => sum + l.min + l.wait, 0) +
           (legs.length - 1) * cfg.transferMin;
         if (!best || total < best.total) {
           best = { stA: o.st, stB: d.st, walkA, walkB, legs, total };
@@ -289,8 +306,8 @@ export async function GET(request: NextRequest) {
         tipo: "subir",
         medio: medioDe(leg.line),
         parada: stationName(leg.from),
-        texto: `Tomá ${lineName(leg.line)} en ${stationName(leg.from)}${dir ? `, dirección ${dir}` : ""}`,
-        duracion: leg.min + cfg.waitMin,
+        texto: `Tomá ${lineName(leg.line)} en ${stationName(leg.from)}${dir ? `, dirección ${dir}` : ""}${textoCada(leg.intervalo)}`,
+        duracion: leg.min + leg.wait,
         linea: leg.line,
         color: colorOf(leg.line),
       });
@@ -318,6 +335,7 @@ export async function GET(request: NextRequest) {
       stationB: stationName(stB),
       lineA: legs[0].line,
       lineB: lastLeg.line,
+      cadaMin: cadaMin(legs[0].intervalo),
       // Stops go last so they paint above the lines
       transitGeo: { type: "FeatureCollection", features: [...features, ...stops] },
     });

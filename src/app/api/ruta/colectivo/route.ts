@@ -2,12 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import path from "path";
 import { loadJson } from "@/lib/ruteo";
 import { bestOn, bestPerLine, detalle, parseEnds, type Plan, type Recorrido } from "@/lib/recorridos";
+import { cadaMin, franjaPedida } from "@/lib/frecuencias";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const BUS_COLOR = "#ff7a00";
-// ~15 km/h average in city traffic, plus expected wait at the stop
+// ~15 km/h average in city traffic. waitMin only applies to routes without
+// GTFS headways; the rest wait half the headway of the current band.
 const CFG = { radiusKm: 0.7, rideMinPerKm: 4, waitMin: 8 };
 const MAX_OPCIONES = 6;
 
@@ -41,7 +43,8 @@ function ramalCorto(r: Recorrido): string {
 
 /**
  * Colectivos que conectan origen y destino según los recorridos del GTFS.
- * ?olng=&olat=&dlng=&dlat=            -> { opciones: [...] } (mejor ramal por línea)
+ * La espera es la mitad del intervalo del recorrido en la franja actual (?franja= la fuerza).
+ * ?olng=&olat=&dlng=&dlat=            -> { opciones: [...], franja } (mejor ramal por línea)
  * ...&recorrido=<id>                 -> { steps, totalMin, transitGeo } con caminatas reales
  */
 export async function GET(request: NextRequest) {
@@ -51,18 +54,19 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Faltan parámetros" }, { status: 400 });
   }
   const { origin, dest } = ends;
+  const cfg = { ...CFG, franja: franjaPedida(sp) };
 
   try {
     const recorridoId = sp.get("recorrido");
     if (recorridoId) {
       const r = recorridos().find((x) => x.id === recorridoId);
-      const plan: Plan | null = r ? bestOn(r, origin, dest, CFG) : null;
+      const plan: Plan | null = r ? bestOn(r, origin, dest, cfg) : null;
       if (!plan) {
         return NextResponse.json({ error: "Ese colectivo no conecta origen y destino" }, { status: 404 });
       }
       const ramal = ramalCorto(plan.r);
       return NextResponse.json(
-        await detalle(plan, origin, dest, CFG, {
+        await detalle(plan, origin, dest, {
           icono: "🚌",
           medio: "colectivo",
           color: BUS_COLOR,
@@ -75,7 +79,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const opciones = bestPerLine(recorridos(), origin, dest, CFG)
+    const opciones = bestPerLine(recorridos(), origin, dest, cfg)
       .slice(0, MAX_OPCIONES)
       .map((p) => ({
         recorrido: p.r.id,
@@ -85,9 +89,10 @@ export async function GET(request: NextRequest) {
         subida: nombreParada(p.r.paradas[p.board][2]),
         bajada: nombreParada(p.r.paradas[p.alight][2]),
         totalMin: p.total,
+        cadaMin: cadaMin(p.intervalo),
       }));
 
-    return NextResponse.json({ opciones });
+    return NextResponse.json({ opciones, franja: cfg.franja });
   } catch (err) {
     console.error("/api/ruta/colectivo", err);
     return NextResponse.json(

@@ -15,6 +15,7 @@ import {
   type LngLat,
   type Paso,
 } from "@/lib/ruteo";
+import { cadaMin, esperaDe, intervaloEn, textoCada, type Franja, type Frecuencia } from "@/lib/frecuencias";
 
 /** Built by scripts/build-colectivos.py and scripts/build-trenes.py */
 export interface Recorrido {
@@ -27,13 +28,18 @@ export interface Recorrido {
   coords: LngLat[];
   /** [lng, lat, name, nearest shape vertex index], in travel order */
   paradas: [number, number, string, number][];
+  /** Headway in minutes per time band; missing when the GTFS has no data */
+  frecuencia?: Frecuencia;
 }
 
 export interface RecorridoCfg {
   /** Max walking distance to/from a stop */
   radiusKm: number;
   rideMinPerKm: number;
+  /** Fixed wait for routes without headway data */
   waitMin: number;
+  /** Time band used to pick the headway */
+  franja: Franja;
 }
 
 export interface Plan {
@@ -43,6 +49,9 @@ export interface Plan {
   walkA: number;
   walkB: number;
   rideMin: number;
+  /** Headway in the current band (null = no data, fixed wait) */
+  intervalo: number | null;
+  waitMin: number;
   total: number;
 }
 
@@ -63,6 +72,8 @@ export function bestOn(r: Recorrido, origin: LngLat, dest: LngLat, cfg: Recorrid
   const boards = near(origin);
   if (!boards.length) return null;
   const alights = near(dest);
+  const intervalo = intervaloEn(r.frecuencia, cfg.franja);
+  const waitMin = esperaDe(intervalo, cfg.waitMin);
   let best: Plan | null = null;
   for (const b of boards) {
     for (const a of alights) {
@@ -72,9 +83,9 @@ export function bestOn(r: Recorrido, origin: LngLat, dest: LngLat, cfg: Recorrid
       const walkA = walkMinEstimate(b.km);
       const walkB = walkMinEstimate(a.km);
       const rideMin = Math.max(2, Math.round(rideKm * cfg.rideMinPerKm));
-      const total = walkA + cfg.waitMin + rideMin + walkB;
+      const total = walkA + waitMin + rideMin + walkB;
       if (!best || total < best.total) {
-        best = { r, board: b.i, alight: a.i, walkA, walkB, rideMin, total };
+        best = { r, board: b.i, alight: a.i, walkA, walkB, rideMin, intervalo, waitMin, total };
       }
     }
   }
@@ -103,7 +114,6 @@ export async function detalle(
   p: Plan,
   origin: LngLat,
   dest: LngLat,
-  cfg: RecorridoCfg,
   text: {
     icono: string;
     medio: "tren" | "colectivo";
@@ -130,8 +140,8 @@ export async function detalle(
       tipo: "subir",
       medio: text.medio,
       parada: text.subida,
-      texto: text.tomar,
-      duracion: p.rideMin + cfg.waitMin,
+      texto: text.tomar + textoCada(p.intervalo),
+      duracion: p.rideMin + p.waitMin,
       linea: text.linea,
       color: text.color,
     },
@@ -151,6 +161,7 @@ export async function detalle(
   return {
     steps,
     totalMin: p.total - p.walkA - p.walkB + walkA + walkB,
+    cadaMin: cadaMin(p.intervalo),
     transitGeo: {
       type: "FeatureCollection",
       features: [

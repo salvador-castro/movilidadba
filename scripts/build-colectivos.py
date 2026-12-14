@@ -3,7 +3,12 @@ Builds public/datasets/colectivos/recorridos.json from the static GTFS feed of
 the GCBA Transporte API (colectivos/feed-gtfs).
 
 Keeps, for every route (line + ramal) and direction, its most frequent shape
-(simplified) and the ordered list of stops, restricted to routes that enter CABA.
+(simplified), the ordered list of stops and its headway per time band
+("frecuencia", see scripts/franjas.py), restricted to routes that enter CABA.
+
+Headways come from the first-stop departures of every trip on one weekday, one
+Saturday and one Sunday of the feed: for each kind of day, the date with the most
+active services (so holidays are not picked), nearest the middle of the feed.
 
 Usage:
   curl -o feed.zip "https://apitransporte.buenosaires.gob.ar/colectivos/feed-gtfs?client_id=...&client_secret=..."
@@ -11,13 +16,18 @@ Usage:
 """
 
 import csv
+import datetime
 import io
 import json
 import math
+import os
 import re
 import sys
 import zipfile
 from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from franjas import intervalos, minutos  # noqa: E402
 
 OUT = "public/datasets/colectivos/recorridos.json"
 # CABA bounding box (lng/lat)
@@ -80,17 +90,61 @@ def in_caba(p):
     return CABA[0] <= p[0] <= CABA[2] and CABA[1] <= p[1] <= CABA[3]
 
 
+def dias_tipo(z):
+    """{"habil": date, "sabado": date, "domingo": date} -> set of active service_ids."""
+    activos = defaultdict(set)
+    names = set(z.namelist())
+    if "calendar.txt" in names:
+        dias = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        for c in rows(z, "calendar.txt"):
+            d = datetime.datetime.strptime(c["start_date"], "%Y%m%d").date()
+            end = datetime.datetime.strptime(c["end_date"], "%Y%m%d").date()
+            while d <= end:
+                if c[dias[d.weekday()]] == "1":
+                    activos[d.strftime("%Y%m%d")].add(c["service_id"])
+                d += datetime.timedelta(days=1)
+    if "calendar_dates.txt" in names:
+        for c in rows(z, "calendar_dates.txt"):
+            (activos[c["date"]].add if c["exception_type"] == "1" else activos[c["date"]].discard)(c["service_id"])
+
+    def tipo(date):
+        wd = datetime.datetime.strptime(date, "%Y%m%d").weekday()
+        return "sabado" if wd == 5 else "domingo" if wd == 6 else "habil"
+
+    # Most services; ties go to the date closest to the middle of the feed, away
+    # from the holiday season at its edges
+    fechas = sorted(activos)
+    medio = datetime.datetime.strptime(fechas[len(fechas) // 2], "%Y%m%d")
+
+    def rango(date):
+        return (len(activos[date]), -abs((datetime.datetime.strptime(date, "%Y%m%d") - medio).days))
+
+    elegido = {}
+    for date in fechas:
+        t = tipo(date)
+        if t not in elegido or rango(date) > rango(elegido[t]):
+            elegido[t] = date
+    print("días de referencia:", elegido, file=sys.stderr)
+    return {t: activos[date] for t, date in elegido.items()}
+
+
 def main(feed):
     z = zipfile.ZipFile(feed)
 
     routes = {r["route_id"]: r for r in rows(z, "routes.txt")}
+    servicios = dias_tipo(z)
 
     # Most frequent shape per (route, direction) and one trip that uses it
     counts = defaultdict(Counter)
     sample_trip = {}
     headsign = {}
+    # trip -> (route, direction), kinds of day it runs on
+    corre = {}
     for t in rows(z, "trips.txt"):
         key = (t["route_id"], t["direction_id"])
+        tipos = [tipo for tipo, sids in servicios.items() if t["service_id"] in sids]
+        if tipos:
+            corre[t["trip_id"]] = (key, tipos)
         counts[key][t["shape_id"]] += 1
         sample_trip.setdefault((key, t["shape_id"]), t["trip_id"])
         headsign.setdefault((key, t["shape_id"]), t["trip_headsign"])
@@ -113,9 +167,21 @@ def main(feed):
 
     print(f"{len(keys)} recorridos en CABA; leyendo stop_times…", file=sys.stderr)
     seqs = defaultdict(list)
+    salida = {}  # trip -> (first stop_sequence, departure minutes)
     for st in rows(z, "stop_times.txt"):
-        if st["trip_id"] in trip_of:
-            seqs[st["trip_id"]].append((int(st["stop_sequence"]), st["stop_id"]))
+        tid = st["trip_id"]
+        if tid in trip_of:
+            seqs[tid].append((int(st["stop_sequence"]), st["stop_id"]))
+        if tid in corre:
+            seq = int(st["stop_sequence"])
+            if tid not in salida or seq < salida[tid][0]:
+                salida[tid] = (seq, minutos(st["departure_time"]))
+
+    salidas = defaultdict(lambda: defaultdict(list))  # (route, dir) -> kind of day -> departures
+    for tid, (_, t) in salida.items():
+        key, tipos = corre[tid]
+        for tipo in tipos:
+            salidas[key][tipo].append(t)
 
     stops = {s["stop_id"]: s for s in rows(z, "stops.txt")}
 
@@ -156,6 +222,7 @@ def main(feed):
             "ramal": fix_text(r["route_desc"]),
             "sentido": int(key[1]),
             "destino": fix_text(headsign[(key, shape_id)]),
+            "frecuencia": intervalos(salidas[key]["habil"], salidas[key]["sabado"], salidas[key]["domingo"]),
             "coords": coords,
             "paradas": paradas,
         })

@@ -107,7 +107,7 @@ python3 scripts/build-trenes.py   # OSM vía Overpass: trenes y premetro
 src/
 ├── app/
 │   ├── api/
-│   │   ├── transporte/{ecobici,colectivos,subte,trenes}/  Proxies en vivo
+│   │   ├── transporte/{ecobici,colectivos,subte}/        Proxies en vivo
 │   │   ├── geocoder/                       Proxy del geocodificador USIG
 │   │   └── ruta/                           Ruteo: a pie/bici (OSRM, USIG),
 │   │       └── {bici,estaciones,tren,colectivo}/   subte+premetro, tren, colectivo

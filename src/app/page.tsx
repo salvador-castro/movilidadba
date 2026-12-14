@@ -34,6 +34,13 @@ const MapView = dynamic(() => import("@/components/MapView"), {
   ),
 });
 
+/** Distancia aproximada en metros entre dos puntos cercanos. */
+function cercaMetros(a: { lng: number; lat: number }, b: { lng: number; lat: number }): number {
+  const x = (b.lng - a.lng) * Math.cos(((a.lat + b.lat) / 2) * (Math.PI / 180));
+  const y = b.lat - a.lat;
+  return Math.sqrt(x * x + y * y) * 111_320;
+}
+
 /** Selecciones cuyo título sirve como nombre de origen o destino. */
 const NOMBRE_UTIL = new Set<SeleccionMapa["kind"]>(["subte", "premetro", "trenes", "ecobici", "favorito"]);
 
@@ -161,9 +168,22 @@ export default function Home() {
   }, []);
 
   /* --- Menú contextual del mapa y "Desde/Hasta aquí" --- */
+  // La búsqueda actual, para que "Desde/Hasta aquí" sobre ese punto use la
+  // dirección escrita (la geocodificación inversa devuelve la altura más
+  // cercana: Av. Caseros 2714 terminaba como 2720).
+  const searchResultRef = useRef(searchResult);
+  useEffect(() => {
+    searchResultRef.current = searchResult;
+  }, [searchResult]);
+
   const usarPunto = useCallback(
     (accion: "desde" | "hasta", lng: number, lat: number, sel: SeleccionMapa | null) => {
       const set = accion === "desde" ? setOrigen : setDestino;
+      const busqueda = searchResultRef.current;
+      if (!sel && busqueda && cercaMetros(busqueda, { lng, lat }) <= 40) {
+        set({ text: busqueda.label, coords: { lng: busqueda.lng, lat: busqueda.lat } });
+        return;
+      }
       const coords = { lng, lat };
       // Estaciones y favoritos tienen un nombre útil; el resto, la dirección más cercana
       const nombre = sel && NOMBRE_UTIL.has(sel.kind) ? sel.title : null;
@@ -275,6 +295,16 @@ export default function Home() {
     setSearchResult(null);
   }, []);
 
+  /** La dirección buscada pasa tal cual a origen o destino. */
+  const usarBusqueda = useCallback(
+    (accion: "desde" | "hasta") => {
+      if (!searchResult) return;
+      const set = accion === "desde" ? setOrigen : setDestino;
+      set({ text: searchResult.label, coords: { lng: searchResult.lng, lat: searchResult.lat } });
+    },
+    [searchResult],
+  );
+
   const handlePick = useCallback((lng: number, lat: number) => {
     setPlacing(false);
     setPendingFav({ lng, lat });
@@ -352,6 +382,7 @@ export default function Home() {
           onSignOut={signOut}
           searchResult={searchResult}
           onClearSearch={clearSearch}
+          onUsarBusqueda={usarBusqueda}
           planner={
             <RoutePlanner
               origen={origen}

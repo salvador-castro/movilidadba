@@ -1,0 +1,84 @@
+import type { Modo } from "@/lib/planner";
+
+type IconProps = { className?: string };
+
+function Svg({ className, children }: IconProps & { children: React.ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className ?? "h-4 w-4"}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function IconPie(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="13" cy="4" r="1.6" />
+      <path d="M9.5 21l2-6 2.5 2.5V21" />
+      <path d="M8 11l3-3.5h3l2 3.5 2.5 1" />
+      <path d="M11.5 15l.5-4.5" />
+      <path d="M8 11l-1 3" />
+    </Svg>
+  );
+}
+
+export function IconBici(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="5.5" cy="16.5" r="3.5" />
+      <circle cx="18.5" cy="16.5" r="3.5" />
+      <path d="M5.5 16.5l4-7h6l3 7" />
+      <path d="M9.5 9.5l3 7h-7" />
+      <path d="M14 6h2.5" />
+    </Svg>
+  );
+}
+
+export function IconTransporte(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="5" y="3" width="14" height="14" rx="3" />
+      <path d="M5 11h14" />
+      <path d="M8 21l1.5-4M16 21l-1.5-4" />
+      <circle cx="8.5" cy="14" r=".6" fill="currentColor" />
+      <circle cx="15.5" cy="14" r=".6" fill="currentColor" />
+    </Svg>
+  );
+}
+
+export function IconAuto(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 16v-4l2-5h12l2 5v4" />
+      <path d="M3 16h18v2H3z" />
+      <path d="M4 12h16" />
+      <circle cx="7.5" cy="18.5" r="1.5" />
+      <circle cx="16.5" cy="18.5" r="1.5" />
+    </Svg>
+  );
+}
+
+export function IconSwap(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M8 4v16M8 4L4.5 7.5M8 4l3.5 3.5" />
+      <path d="M16 20V4M16 20l-3.5-3.5M16 20l3.5-3.5" />
+    </Svg>
+  );
+}
+
+export const MODO_ICON: Record<Modo, (p: IconProps) => React.ReactElement> = {
+  pie: IconPie,
+  bici: IconBici,
+  transporte: IconTransporte,
+  auto: IconAuto,
+};

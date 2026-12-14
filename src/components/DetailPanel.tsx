@@ -128,7 +128,7 @@ export default function DetailPanel({ sel, canSave, onClose, onSave, onRuta }: P
   const ficha = useInfoPunto(sel);
 
   return (
-    <div className="glass animate-fade-up pointer-events-auto scroll-thin absolute bottom-5 left-1/2 z-20 max-h-[70vh] w-[min(92vw,380px)] -translate-x-1/2 overflow-y-auto rounded-2xl p-4 shadow-2xl md:left-[392px] md:translate-x-0">
+    <div className="glass animate-fade-up pointer-events-auto scroll-thin absolute left-1/2 top-3 z-40 max-h-[55dvh] w-[min(94vw,380px)] -translate-x-1/2 overflow-y-auto rounded-2xl p-4 shadow-2xl md:bottom-5 md:top-auto md:z-20 md:max-h-[70vh] md:left-[392px] md:translate-x-0">
       <div
         className="absolute left-0 top-0 h-full w-1 rounded-l-2xl"
         style={{ background: sel.color }}

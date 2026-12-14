@@ -49,14 +49,14 @@ function personalizarBase(map: maplibregl.Map) {
   for (const id of ["building", "building-top"]) {
     if (map.getLayer(id)) map.setLayerZoomRange(id, 15, 24);
   }
-  // Los barrios de OSM se reemplazan por los límites oficiales (/api/barrios)
+  // Los barrios de OSM se reemplazan por los límites oficiales (scripts/build-barrios.py)
   if (map.getLayer("place_suburbs")) map.setLayoutProperty("place_suburbs", "visibility", "none");
 }
 
-/** Límites y nombres de barrios debajo de las rutas. */
+/** Límites y nombres de barrios debajo de las rutas (archivo estático, EPOK). */
 async function agregarBarrios(map: maplibregl.Map) {
   try {
-    const res = await fetch("/api/barrios");
+    const res = await fetch("/datasets/barrios/barrios.json");
     if (!res.ok) throw new Error(String(res.status));
     const data = (await res.json()) as {
       limites: GeoJSON.FeatureCollection;
@@ -161,7 +161,7 @@ interface Props {
   transitGeo: TransitGeo;
   onSelect: (sel: SeleccionMapa | null) => void;
   onPick: (lng: number, lat: number) => void;
-  /** El mapa terminó de cargar (momento de restaurar el estado de la URL). */
+  /** El mapa se creó (antes de cargar estilo y tiles): momento de restaurar el estado de la URL. */
   onReady?: () => void;
   /** Centro y zoom al terminar cada movimiento. */
   onMoveEnd?: (v: Vista) => void;
@@ -330,11 +330,17 @@ export default function MapView({
         },
       });
 
-      void agregarBarrios(map);
+      // Official neighbourhood limits once the base map is on screen
+      map.once("idle", () => void agregarBarrios(map));
       syncLayers();
       syncMarkers();
-      onReadyRef.current?.();
+      const r = rutaRef.current;
+      pintarColorRuta(map, r.routeColor);
+      dibujarRuta(map, r.routeGeo);
+      dibujarTransit(map, r.transitGeo, stopMarkers);
     });
+    // The trip in the URL is computed in parallel with the style and tiles
+    onReadyRef.current?.();
 
     map.on("moveend", () => {
       const c = map.getCenter();
@@ -873,92 +879,26 @@ export default function MapView({
     }
   }, [flyTarget]);
 
+  // Route data can arrive before the map's "load" (the trip in the URL is
+  // computed in parallel): keep the latest values and draw them on load
+  const rutaRef = useRef({ routeColor, routeGeo, transitGeo });
+
   useEffect(() => {
+    rutaRef.current.routeColor = routeColor;
     const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    if (map.getLayer("lyr-route")) {
-      map.setPaintProperty("lyr-route", "line-color", routeColor);
-    }
+    if (map && readyRef.current) pintarColorRuta(map, routeColor);
   }, [routeColor]);
 
   useEffect(() => {
+    rutaRef.current.routeGeo = routeGeo;
     const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    const src = map.getSource("src-route") as maplibregl.GeoJSONSource | undefined;
-    if (!src) return;
-    src.setData(
-      routeGeo
-        ? {
-            type: "FeatureCollection",
-            features: [{ type: "Feature", geometry: routeGeo, properties: {} }],
-          }
-        : { type: "FeatureCollection", features: [] },
-    );
+    if (map && readyRef.current) dibujarRuta(map, routeGeo);
   }, [routeGeo]);
 
   useEffect(() => {
+    rutaRef.current.transitGeo = transitGeo;
     const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    const src = map.getSource("src-transit") as maplibregl.GeoJSONSource | undefined;
-    if (!src) return;
-    src.setData(transitGeo ?? { type: "FeatureCollection", features: [] });
-
-    // Board / transfer / alight stations as labelled markers
-    stopMarkers.current.forEach((m) => m.remove());
-    stopMarkers.current = [];
-    const STOP_LABEL: Record<string, string> = {
-      board: "Subir",
-      transfer: "Combinar",
-      alight: "Bajar",
-    };
-    for (const f of transitGeo?.features ?? []) {
-      const p = f.properties;
-      if (f.geometry.type !== "Point" || typeof p.stop !== "string") continue;
-      const el = document.createElement("div");
-      el.className = "transit-stop";
-      el.style.setProperty("--stop-color", String(p.lineColor ?? "#00aeef"));
-      const dot = document.createElement("span");
-      dot.className = "transit-stop-dot";
-      const label = document.createElement("span");
-      label.className = "transit-stop-label";
-      label.textContent = `${STOP_LABEL[p.stop] ?? ""} · ${String(p.name ?? "")}`;
-      el.append(dot, label);
-      stopMarkers.current.push(
-        new maplibregl.Marker({ element: el, anchor: "left", offset: [-7, 0] })
-          .setLngLat(f.geometry.coordinates)
-          .addTo(map),
-      );
-    }
-
-    // Position transit layers above static line layers, below station dots
-    if (map.getLayer("lyr-transit")) {
-      const firstPoint = POINT_LAYERS.find((id) => map.getLayer(id));
-      if (firstPoint) {
-        map.moveLayer("lyr-transit-bg", firstPoint);
-        map.moveLayer("lyr-transit", firstPoint);
-        if (map.getLayer("lyr-walk-bg")) map.moveLayer("lyr-walk-bg", firstPoint);
-        if (map.getLayer("lyr-walk")) map.moveLayer("lyr-walk", firstPoint);
-      }
-    }
-
-    // Fit the viewport to the exact visible geometry
-    if (transitGeo && transitGeo.features.length > 0) {
-      const bounds = new maplibregl.LngLatBounds();
-      for (const f of transitGeo.features) {
-        if (f.geometry.type === "Point") bounds.extend(f.geometry.coordinates);
-        else for (const coord of f.geometry.coordinates) bounds.extend(coord);
-      }
-      if (!bounds.isEmpty()) {
-        map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 900 });
-      }
-    }
-
-    // Hide the walking route line while transit network is shown
-    if (map.getLayer("lyr-route")) {
-      const vis = transitGeo ? "none" : "visible";
-      map.setLayoutProperty("lyr-route", "visibility", vis);
-      map.setLayoutProperty("lyr-route-bg", "visibility", vis);
-    }
+    if (map && readyRef.current) dibujarTransit(map, transitGeo, stopMarkers);
   }, [transitGeo]);
 
   // Estilo inline: la CSS de MapLibre (.maplibregl-map) pisaria una clase de
@@ -972,6 +912,88 @@ export default function MapView({
 }
 
 /* ----------------- helpers ----------------- */
+
+function pintarColorRuta(map: maplibregl.Map, color: string) {
+  if (map.getLayer("lyr-route")) map.setPaintProperty("lyr-route", "line-color", color);
+}
+
+function dibujarRuta(map: maplibregl.Map, routeGeo: RouteGeometry | null) {
+  const src = map.getSource("src-route") as maplibregl.GeoJSONSource | undefined;
+  if (!src) return;
+  src.setData(
+    routeGeo
+      ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: routeGeo, properties: {} }] }
+      : { type: "FeatureCollection", features: [] },
+  );
+}
+
+/** Transit legs, board/transfer/alight markers, and the viewport fitted to the trip. */
+function dibujarTransit(
+  map: maplibregl.Map,
+  transitGeo: TransitGeo,
+  marcadores: { current: maplibregl.Marker[] },
+) {
+  const src = map.getSource("src-transit") as maplibregl.GeoJSONSource | undefined;
+  if (!src) return;
+    src.setData(transitGeo ?? { type: "FeatureCollection", features: [] });
+
+  // Board / transfer / alight stations as labelled markers
+  marcadores.current.forEach((m) => m.remove());
+  marcadores.current = [];
+  const STOP_LABEL: Record<string, string> = {
+    board: "Subir",
+    transfer: "Combinar",
+    alight: "Bajar",
+  };
+  for (const f of transitGeo?.features ?? []) {
+    const p = f.properties;
+    if (f.geometry.type !== "Point" || typeof p.stop !== "string") continue;
+    const el = document.createElement("div");
+    el.className = "transit-stop";
+    el.style.setProperty("--stop-color", String(p.lineColor ?? "#00aeef"));
+    const dot = document.createElement("span");
+    dot.className = "transit-stop-dot";
+    const label = document.createElement("span");
+    label.className = "transit-stop-label";
+    label.textContent = `${STOP_LABEL[p.stop] ?? ""} · ${String(p.name ?? "")}`;
+    el.append(dot, label);
+    marcadores.current.push(
+      new maplibregl.Marker({ element: el, anchor: "left", offset: [-7, 0] })
+        .setLngLat(f.geometry.coordinates)
+        .addTo(map),
+    );
+  }
+
+  // Position transit layers above static line layers, below station dots
+  if (map.getLayer("lyr-transit")) {
+    const firstPoint = POINT_LAYERS.find((id) => map.getLayer(id));
+    if (firstPoint) {
+      map.moveLayer("lyr-transit-bg", firstPoint);
+      map.moveLayer("lyr-transit", firstPoint);
+      if (map.getLayer("lyr-walk-bg")) map.moveLayer("lyr-walk-bg", firstPoint);
+      if (map.getLayer("lyr-walk")) map.moveLayer("lyr-walk", firstPoint);
+    }
+  }
+
+  // Fit the viewport to the exact visible geometry
+  if (transitGeo && transitGeo.features.length > 0) {
+    const bounds = new maplibregl.LngLatBounds();
+    for (const f of transitGeo.features) {
+      if (f.geometry.type === "Point") bounds.extend(f.geometry.coordinates);
+      else for (const coord of f.geometry.coordinates) bounds.extend(coord);
+    }
+    if (!bounds.isEmpty()) {
+      map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 900 });
+    }
+  }
+
+  // Hide the walking route line while transit network is shown
+  if (map.getLayer("lyr-route")) {
+    const vis = transitGeo ? "none" : "visible";
+    map.setLayoutProperty("lyr-route", "visibility", vis);
+    map.setLayoutProperty("lyr-route-bg", "visibility", vis);
+  }
+}
 
 function clickLayerId(key: LayerKey): string | null {
   const map: Partial<Record<LayerKey, string>> = {

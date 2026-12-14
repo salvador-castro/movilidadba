@@ -5,8 +5,8 @@
  * Datasets:
  *  - colectivos: frecuencia por recorrido en colectivos/recorridos.json
  *    (scripts/build-colectivos.py, GTFS de la API Transporte)
- *  - trenes: frecuencia por ramal en trenes/recorridos.json
- *    (scripts/build-trenes.py, GTFS de trenes de BA Data)
+ *  - trenes: frecuencia por ramal en trenes/recorridos.json (scripts/build-trenes.py):
+ *    horarios oficiales de data/frecuencias-trenes.json y, donde no hay, GTFS 2020 de BA Data
  *  - subte: promedio mensual por línea en subte/frecuencia_subte.csv (último mes con datos)
  */
 import fs from "fs";
@@ -66,9 +66,10 @@ export function esperaDe(intervalo: number | null, fija: number): number {
 export const cadaMin = (intervalo: number | null): number | null =>
   intervalo ? Math.max(1, Math.round(intervalo)) : null;
 
-export const textoCada = (intervalo: number | null): string => {
+/** " · cada 8 min"; aprox marca datos viejos o promedios ("cada ~8 min"). */
+export const textoCada = (intervalo: number | null, aprox = false): string => {
   const c = cadaMin(intervalo);
-  return c ? ` · cada ${c} min` : "";
+  return c ? ` · cada ${aprox ? "~" : ""}${c} min` : "";
 };
 
 let subteCache: { mes: string; porLinea: Record<string, number> } | null = null;

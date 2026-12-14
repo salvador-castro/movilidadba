@@ -160,6 +160,7 @@ async function pedirTren(q: string, signal: AbortSignal): Promise<Resultado<Opci
     subida?: string;
     bajada?: string;
     cadaMin?: number | null;
+    cadaAprox?: boolean;
   }>(`/api/ruta/tren?${q}`, signal);
   const b = r.body;
   if (r.status !== 200 || !b?.steps || !b.totalMin) return sinOpciones(r.status, b?.error);
@@ -175,6 +176,7 @@ async function pedirTren(q: string, signal: AbortSignal): Promise<Resultado<Opci
         titulo: `Tren ${linea}`,
         detalle: b.subida && b.bajada ? `${b.subida} → ${b.bajada}` : "",
         cadaMin: b.cadaMin,
+        cadaAprox: b.cadaAprox,
         plan: { steps: b.steps, geo: b.transitGeo ?? null },
       },
     ],
@@ -190,6 +192,7 @@ interface ColectivoOpcion {
   bajada: string;
   totalMin: number;
   cadaMin?: number | null;
+  cadaAprox?: boolean;
 }
 
 async function pedirColectivos(q: string, signal: AbortSignal): Promise<Resultado<OpcionTransporte[]>> {
@@ -205,6 +208,7 @@ async function pedirColectivos(q: string, signal: AbortSignal): Promise<Resultad
       titulo: `${op.destino}${op.ramal ? ` · ${op.ramal}` : ""}`,
       detalle: `${op.subida} → ${op.bajada}`,
       cadaMin: op.cadaMin,
+      cadaAprox: op.cadaAprox,
       recorrido: op.recorrido,
     })),
   };
@@ -478,7 +482,10 @@ export default function RoutePlanner({
                   <span className={`text-xs font-bold ${activa ? "text-accent" : "text-muted"}`}>
                     {formatMinutos(op.minutos)}
                   </span>
-                  {op.cadaMin ? <span className="text-[10px] text-muted">cada {op.cadaMin} min</span> : null}
+                  {op.cadaMin ? <span className="text-[10px] text-muted">
+                      cada {op.cadaAprox ? "~" : ""}
+                      {op.cadaMin} min
+                    </span> : null}
                 </span>
               </button>
               {activa && (

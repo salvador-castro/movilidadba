@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import path from "path";
 import { loadJson } from "@/lib/ruteo";
-import { bestOn, bestPerLine, detalle, parseEnds, type Plan, type Recorrido } from "@/lib/recorridos";
+import { bestOn, bestPerLine, cadaAprox, detalle, parseEnds, type Plan, type Recorrido } from "@/lib/recorridos";
 import { cadaMin, franjaPedida } from "@/lib/frecuencias";
 
 export const runtime = "nodejs";
@@ -90,6 +90,7 @@ export async function GET(request: NextRequest) {
         bajada: nombreParada(p.r.paradas[p.alight][2]),
         totalMin: p.total,
         cadaMin: cadaMin(p.intervalo),
+        cadaAprox: cadaAprox(p),
       }));
 
     return NextResponse.json({ opciones, franja: cfg.franja });

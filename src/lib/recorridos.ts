@@ -30,6 +30,8 @@ export interface Recorrido {
   paradas: [number, number, string, number][];
   /** Headway in minutes per time band; missing when the GTFS has no data */
   frecuencia?: Frecuencia;
+  /** Headways from the operator's current timetable; otherwise from an old GTFS (approximate) */
+  frecuenciaOficial?: boolean;
 }
 
 export interface RecorridoCfg {
@@ -62,6 +64,9 @@ function projectStop(r: Recorrido, i: number) {
   const v = r.paradas[i][3];
   return project(r.coords, stopAt(r, i), v - 3, v + 3);
 }
+
+/** Headway shown as approximate ("cada ~X min") unless it comes from a current official timetable */
+export const cadaAprox = (p: Plan): boolean => !p.r.frecuenciaOficial;
 
 /** Fastest boarding/alighting pair on a route-direction, if both ends are walkable. */
 export function bestOn(r: Recorrido, origin: LngLat, dest: LngLat, cfg: RecorridoCfg): Plan | null {
@@ -140,7 +145,7 @@ export async function detalle(
       tipo: "subir",
       medio: text.medio,
       parada: text.subida,
-      texto: text.tomar + textoCada(p.intervalo),
+      texto: text.tomar + textoCada(p.intervalo, cadaAprox(p)),
       duracion: p.rideMin + p.waitMin,
       linea: text.linea,
       color: text.color,
@@ -162,6 +167,7 @@ export async function detalle(
     steps,
     totalMin: p.total - p.walkA - p.walkB + walkA + walkB,
     cadaMin: cadaMin(p.intervalo),
+    cadaAprox: cadaAprox(p),
     transitGeo: {
       type: "FeatureCollection",
       features: [

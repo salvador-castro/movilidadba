@@ -8,10 +8,11 @@ Builds train and premetro datasets from OpenStreetMap (Overpass API):
   public/datasets/premetro/estaciones.geojson
 
 Each ramal also gets its headway per time band ("frecuencia", see
-scripts/franjas.py) from the BA Data trains GTFS
-(https://data.buenosaires.gob.ar/dataset/trenes-gtfs). Ramales without a GTFS
-route (Belgrano Norte, Urquiza and a few short services) get none, and the API
-falls back to a fixed wait for them.
+scripts/franjas.py). The official timetables in data/frecuencias-trenes.json
+(scripts/build-frecuencias-trenes.py) come first; the 2020 BA Data trains GTFS
+(https://data.buenosaires.gob.ar/dataset/trenes-gtfs) only fills ramales or
+bands the table lacks. "frecuenciaOficial" marks ramales taken from the table.
+Ramales in neither get no headway, and the API falls back to a fixed wait.
 
 Usage:
   python3 scripts/build-trenes.py              # queries Overpass directly
@@ -55,6 +56,7 @@ LINE_COLORS = {
 PREMETRO_COLOR = "#F38733"  # OSM colour tag of the Premetro E2 routes
 
 RECORRIDOS = "public/datasets/trenes/recorridos.json"
+OFICIALES = "data/frecuencias-trenes.json"
 
 # OSM ramal (line, ramal) -> (route_id, direction_id) in the trains GTFS.
 # direction_id 0 runs from the first terminal of route_long_name to the second.
@@ -223,13 +225,28 @@ def frecuencias_gtfs(path):
     return {k: intervalos(v["habil"], v["sabado"], v["domingo"]) for k, v in deps.items()}
 
 
+def frecuencias_oficiales():
+    """(line, ramal) -> headways per band from the official timetables table."""
+    out = defaultdict(dict)
+    if os.path.exists(OFICIALES):
+        with open(OFICIALES) as f:
+            for fila in json.load(f)["filas"]:
+                out[(fila["linea"], fila["ramal"])][fila["franja"]] = fila["intervalo"]
+    return out
+
+
 def add_frecuencias(recorridos, gtfs_path):
-    frec = frecuencias_gtfs(gtfs_path)
+    frec = frecuencias_gtfs(gtfs_path) if gtfs_path else {}
+    oficiales = frecuencias_oficiales()
     for it in recorridos:
         it.pop("frecuencia", None)
-        f = frec.get(GTFS_RAMALES.get((it["linea"], it["ramal"])))
+        it.pop("frecuenciaOficial", None)
+        key = (it["linea"], it["ramal"])
+        f = {**frec.get(GTFS_RAMALES.get(key), {}), **oficiales.get(key, {})}
         if f:
-            it["frecuencia"] = f
+            it["frecuencia"] = {k: f[k] for k in ("pico", "valle", "noche", "finde") if k in f}
+            if key in oficiales:
+                it["frecuenciaOficial"] = True
         else:
             print(f"  sin frecuencia: {it['linea']} {it['ramal']}", file=sys.stderr)
 
@@ -341,8 +358,7 @@ def main(osm_path=None, gtfs_path=None):
         print(f"{len(features)} -> {path}", file=sys.stderr)
 
     recorridos.sort(key=lambda x: (x["linea"], x["ramal"]))
-    if gtfs_path:
-        add_frecuencias(recorridos, gtfs_path)
+    add_frecuencias(recorridos, gtfs_path)
     write_recorridos(recorridos)
 
     write("public/datasets/trenes/red.geojson", [

@@ -2,11 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Endpoint, LngLat } from "@/lib/planner";
+import type { Favorito } from "@/lib/types";
+
+export type TipoSugerencia = "direccion" | "esquina" | "lugar" | "ubicacion" | "favorito";
 
 export interface Sugerencia {
   label: string;
   display: string;
   desc: string;
+  tipo?: TipoSugerencia;
+  /** Ya resuelta (favoritos): no hace falta geocodificar */
+  coords?: LngLat;
 }
 
 async function fetchSugs(text: string): Promise<Sugerencia[]> {
@@ -55,7 +61,7 @@ export function useSugerencias() {
       // Se cerró o se siguió escribiendo mientras viajaba el pedido
       if (id !== seq.current) return;
       setItems(r);
-      setShow(r.length > 0);
+      if (r.length > 0) setShow(true);
     }, 300);
   }, []);
 
@@ -75,7 +81,7 @@ export function useSugerencias() {
     [],
   );
 
-  return { items, show: show && items.length > 0, active, setActive, query, close, reopen };
+  return { items, open: show, show: show && items.length > 0, active, setActive, query, close, reopen };
 }
 
 export type SugerenciasState = ReturnType<typeof useSugerencias>;
@@ -84,16 +90,17 @@ export type SugerenciasState = ReturnType<typeof useSugerencias>;
 export function teclaSugerencias(
   e: React.KeyboardEvent,
   sug: SugerenciasState,
+  items: Sugerencia[],
   onSelect: (s: Sugerencia) => void,
 ): boolean {
-  if (!sug.show) return false;
-  const n = sug.items.length;
+  if (!sug.open || !items.length) return false;
+  const n = items.length;
   if (e.key === "ArrowDown") {
     sug.setActive((sug.active + 1) % n);
   } else if (e.key === "ArrowUp") {
     sug.setActive((sug.active - 1 + n) % n);
-  } else if (e.key === "Enter" && sug.active >= 0) {
-    onSelect(sug.items[sug.active]);
+  } else if (e.key === "Enter" && sug.active >= 0 && sug.active < n) {
+    onSelect(items[sug.active]);
   } else if (e.key === "Escape") {
     sug.close();
   } else {
@@ -102,6 +109,11 @@ export function teclaSugerencias(
   e.preventDefault();
   return true;
 }
+
+const TIPO_ICONO: Partial<Record<TipoSugerencia, string>> = {
+  ubicacion: "📍",
+  favorito: "⭐",
+};
 
 export function SugDropdown({
   items,
@@ -130,8 +142,17 @@ export function SugDropdown({
               i === active ? "bg-accent/10" : ""
             }`}
           >
-            <span className="block text-sm font-medium text-ink">{s.display}</span>
-            <span className="block text-xs text-muted">{s.desc}</span>
+            <span className="flex items-center gap-2">
+              {s.tipo && TIPO_ICONO[s.tipo] && (
+                <span aria-hidden="true" className="w-4 shrink-0 text-center text-sm">
+                  {TIPO_ICONO[s.tipo]}
+                </span>
+              )}
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-medium text-ink">{s.display}</span>
+                {s.desc && <span className="block truncate text-xs text-muted">{s.desc}</span>}
+              </span>
+            </span>
           </button>
         </li>
       ))}
@@ -154,6 +175,49 @@ interface Props {
   onError: (msg: string | null) => void;
   /** Se llama cuando el texto se resolvió a coordenadas. */
   onResolved?: (c: LngLat) => void;
+  /** "Mis domicilios", ofrecidos como accesos rápidos */
+  favoritos?: Favorito[];
+}
+
+const MI_UBICACION: Sugerencia = {
+  label: "Mi ubicación",
+  display: "Mi ubicación",
+  desc: "Usar la ubicación de este dispositivo",
+  tipo: "ubicacion",
+};
+
+const norm = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** Accesos rápidos: con el campo vacío, Mi ubicación y todos los favoritos; al tipear, los favoritos que coinciden. */
+function accesosRapidos(texto: string, favoritos: Favorito[]): Sugerencia[] {
+  const favs: Sugerencia[] = favoritos.map((f) => ({
+    label: f.label,
+    display: f.label,
+    desc: f.address ?? "Mis domicilios",
+    tipo: "favorito",
+    coords: { lng: f.lng, lat: f.lat },
+  }));
+  const q = norm(texto.trim());
+  if (!q) return [MI_UBICACION, ...favs];
+  return favs.filter((f) => norm(`${f.display} ${f.desc}`).includes(q)).slice(0, 3);
+}
+
+function obtenerUbicacion(): Promise<LngLat> {
+  return new Promise((resolve, reject) => {
+    if (!("geolocation" in navigator)) {
+      reject(new Error("sin geolocalización"));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lng: p.coords.longitude, lat: p.coords.latitude }),
+      reject,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  });
 }
 
 /** Campo de origen o destino con autocompletado y geocodificación. */
@@ -165,6 +229,7 @@ export default function AddressInput({
   notFoundMsg,
   onError,
   onResolved,
+  favoritos = [],
 }: Props) {
   const sug = useSugerencias();
   const [geocoding, setGeocoding] = useState(false);
@@ -186,11 +251,40 @@ export default function AddressInput({
     }
   }
 
-  function seleccionar(s: Sugerencia) {
+  async function seleccionar(s: Sugerencia) {
     sug.close();
+    if (s.tipo === "ubicacion") {
+      const id = ++seq.current;
+      setGeocoding(true);
+      onError(null);
+      onChange({ text: "Mi ubicación", coords: null });
+      try {
+        const coords = await obtenerUbicacion();
+        if (id !== seq.current) return;
+        onChange({ text: "Mi ubicación", coords });
+        onResolved?.(coords);
+      } catch {
+        if (id !== seq.current) return;
+        onChange({ text: "", coords: null });
+        onError("No pudimos obtener tu ubicación. Revisá los permisos del navegador.");
+      } finally {
+        if (id === seq.current) setGeocoding(false);
+      }
+      return;
+    }
+    if (s.coords) {
+      seq.current++;
+      setGeocoding(false);
+      onError(null);
+      onChange({ text: s.label, coords: s.coords });
+      onResolved?.(s.coords);
+      return;
+    }
     onChange({ text: s.label, coords: null });
     geocodear(s.label);
   }
+
+  const lista = value.coords ? [] : [...accesosRapidos(value.text, favoritos), ...sug.items];
 
   return (
     <div className="relative">
@@ -217,9 +311,10 @@ export default function AddressInput({
             setGeocoding(false);
             onChange({ text: e.target.value, coords: null });
             sug.query(e.target.value);
+            sug.reopen();
           }}
-          onKeyDown={(e) => teclaSugerencias(e, sug, seleccionar)}
-          onFocus={() => sug.items.length > 0 && !value.coords && sug.reopen()}
+          onKeyDown={(e) => teclaSugerencias(e, sug, lista, seleccionar)}
+          onFocus={() => !value.coords && sug.reopen()}
           onBlur={() => setTimeout(sug.close, 150)}
           placeholder={placeholder}
           aria-label={placeholder}
@@ -236,7 +331,7 @@ export default function AddressInput({
           {geocoding ? <Spinner /> : value.coords ? <span className="text-accent">✓</span> : "🔍"}
         </button>
       </form>
-      {sug.show && <SugDropdown items={sug.items} active={sug.active} onSelect={seleccionar} />}
+      {sug.open && <SugDropdown items={lista} active={sug.active} onSelect={seleccionar} />}
     </div>
   );
 }

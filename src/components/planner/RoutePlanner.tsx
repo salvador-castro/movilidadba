@@ -128,6 +128,7 @@ async function pedirSubte(q: string, signal: AbortSignal): Promise<Resultado<Opc
     transitGeo?: TransitGeo;
     stationA?: string;
     stationB?: string;
+    cadaMin?: number | null;
   }>(`/api/ruta/estaciones?${q}`, signal);
   const b = r.body;
   if (r.status !== 200 || !b?.steps || !b.totalMin) return sinOpciones(r.status, b?.error);
@@ -142,6 +143,7 @@ async function pedirSubte(q: string, signal: AbortSignal): Promise<Resultado<Opc
         lineas,
         titulo: lineas.every((l) => l.label === "P") ? "Premetro" : "Subte",
         detalle: `${b.stationA ?? "?"} → ${b.stationB ?? "?"}`,
+        cadaMin: b.cadaMin,
         plan: { steps: b.steps, geo: b.transitGeo ?? null },
       },
     ],
@@ -157,6 +159,8 @@ async function pedirTren(q: string, signal: AbortSignal): Promise<Resultado<Opci
     color?: string;
     subida?: string;
     bajada?: string;
+    cadaMin?: number | null;
+    cadaAprox?: boolean;
   }>(`/api/ruta/tren?${q}`, signal);
   const b = r.body;
   if (r.status !== 200 || !b?.steps || !b.totalMin) return sinOpciones(r.status, b?.error);
@@ -171,6 +175,8 @@ async function pedirTren(q: string, signal: AbortSignal): Promise<Resultado<Opci
         lineas: [{ label: linea, color: b.color ?? "#2dd4bf" }],
         titulo: `Tren ${linea}`,
         detalle: b.subida && b.bajada ? `${b.subida} → ${b.bajada}` : "",
+        cadaMin: b.cadaMin,
+        cadaAprox: b.cadaAprox,
         plan: { steps: b.steps, geo: b.transitGeo ?? null },
       },
     ],
@@ -185,6 +191,8 @@ interface ColectivoOpcion {
   subida: string;
   bajada: string;
   totalMin: number;
+  cadaMin?: number | null;
+  cadaAprox?: boolean;
 }
 
 async function pedirColectivos(q: string, signal: AbortSignal): Promise<Resultado<OpcionTransporte[]>> {
@@ -199,6 +207,8 @@ async function pedirColectivos(q: string, signal: AbortSignal): Promise<Resultad
       lineas: [{ label: op.linea, color: BUS_COLOR }],
       titulo: `${op.destino}${op.ramal ? ` · ${op.ramal}` : ""}`,
       detalle: `${op.subida} → ${op.bajada}`,
+      cadaMin: op.cadaMin,
+      cadaAprox: op.cadaAprox,
       recorrido: op.recorrido,
     })),
   };
@@ -468,8 +478,14 @@ export default function RoutePlanner({
                   <span className="block truncate text-xs font-semibold text-ink">{op.titulo}</span>
                   <span className="block truncate text-[11px] text-muted">{op.detalle}</span>
                 </span>
-                <span className={`shrink-0 text-xs font-bold ${activa ? "text-accent" : "text-muted"}`}>
-                  {formatMinutos(op.minutos)}
+                <span className="flex shrink-0 flex-col items-end">
+                  <span className={`text-xs font-bold ${activa ? "text-accent" : "text-muted"}`}>
+                    {formatMinutos(op.minutos)}
+                  </span>
+                  {op.cadaMin ? <span className="text-[10px] text-muted">
+                      cada {op.cadaAprox ? "~" : ""}
+                      {op.cadaMin} min
+                    </span> : null}
                 </span>
               </button>
               {activa && (

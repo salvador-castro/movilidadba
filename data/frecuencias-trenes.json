@@ -1,0 +1,741 @@
+{
+ "descripcion": "Intervalo en minutos entre trenes por línea, ramal y franja (pico, valle, noche, finde: ver scripts/franjas.py), calculado de los horarios oficiales. Generado por scripts/build-frecuencias-trenes.py.",
+ "filas": [
+  {
+   "linea": "Mitre",
+   "ramal": "Retiro → Tigre",
+   "franja": "pico",
+   "intervalo": 15,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_tigre_2026-03-12_-_web.pdf",
+   "vigencia": "2026-03-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Mitre",
+   "ramal": "Retiro → Tigre",
+   "franja": "valle",
+   "intervalo": 17,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_tigre_2026-03-12_-_web.pdf",
+   "vigencia": "2026-03-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Mitre",
+   "ramal": "Retiro → Tigre",
+   "franja": "noche",
+   "intervalo": 29,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_tigre_2026-03-12_-_web.pdf",
+   "vigencia": "2026-03-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Mitre",
+   "ramal": "Retiro → Tigre",
+   "franja": "finde",
+   "intervalo": 25,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_tigre_2026-03-12_-_web.pdf",
+   "vigencia": "2026-03-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Mitre",
+   "ramal": "Tigre → Retiro",
+   "franja": "pico",
+   "intervalo": 15,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_tigre_2026-03-12_-_web.pdf",
+   "vigencia": "2026-03-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Mitre",
+   "ramal": "Tigre → Retiro",
+   "franja": "valle",
+   "intervalo": 17,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_tigre_2026-03-12_-_web.pdf",
+   "vigencia": "2026-03-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Mitre",
+   "ramal": "Tigre → Retiro",
+   "franja": "noche",
+   "intervalo": 15,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_tigre_2026-03-12_-_web.pdf",
+   "vigencia": "2026-03-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Mitre",
+   "ramal": "Tigre → Retiro",
+   "franja": "finde",
+   "intervalo": 25,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_tigre_2026-03-12_-_web.pdf",
+   "vigencia": "2026-03-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Sarmiento",
+   "ramal": "Once → Moreno",
+   "franja": "pico",
+   "intervalo": 11,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/once_-_moreno_-_horarios_2026-03-09_-_web.pdf",
+   "vigencia": "2026-03-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Sarmiento",
+   "ramal": "Once → Moreno",
+   "franja": "valle",
+   "intervalo": 12,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/once_-_moreno_-_horarios_2026-03-09_-_web.pdf",
+   "vigencia": "2026-03-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Sarmiento",
+   "ramal": "Once → Moreno",
+   "franja": "noche",
+   "intervalo": 16,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/once_-_moreno_-_horarios_2026-03-09_-_web.pdf",
+   "vigencia": "2026-03-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Sarmiento",
+   "ramal": "Once → Moreno",
+   "franja": "finde",
+   "intervalo": 12,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/once_-_moreno_-_horarios_2026-03-09_-_web.pdf",
+   "vigencia": "2026-03-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Sarmiento",
+   "ramal": "Moreno → Once",
+   "franja": "pico",
+   "intervalo": 11,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/once_-_moreno_-_horarios_2026-03-09_-_web.pdf",
+   "vigencia": "2026-03-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Sarmiento",
+   "ramal": "Moreno → Once",
+   "franja": "valle",
+   "intervalo": 11,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/once_-_moreno_-_horarios_2026-03-09_-_web.pdf",
+   "vigencia": "2026-03-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Sarmiento",
+   "ramal": "Moreno → Once",
+   "franja": "noche",
+   "intervalo": 16,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/once_-_moreno_-_horarios_2026-03-09_-_web.pdf",
+   "vigencia": "2026-03-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Sarmiento",
+   "ramal": "Moreno → Once",
+   "franja": "finde",
+   "intervalo": 12,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/once_-_moreno_-_horarios_2026-03-09_-_web.pdf",
+   "vigencia": "2026-03-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Roca",
+   "ramal": "Constitución → La Plata",
+   "franja": "pico",
+   "intervalo": 24,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/nweb_frec_horario_plaza_constitucion_-_la_plata_12_12_2026_h_6_vs_0.pdf",
+   "vigencia": "2026-12-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Roca",
+   "ramal": "Constitución → La Plata",
+   "franja": "valle",
+   "intervalo": 28,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/nweb_frec_horario_plaza_constitucion_-_la_plata_12_12_2026_h_6_vs_0.pdf",
+   "vigencia": "2026-12-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Roca",
+   "ramal": "Constitución → La Plata",
+   "franja": "noche",
+   "intervalo": 34,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/nweb_frec_horario_plaza_constitucion_-_la_plata_12_12_2026_h_6_vs_0.pdf",
+   "vigencia": "2026-12-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Roca",
+   "ramal": "Constitución → La Plata",
+   "franja": "finde",
+   "intervalo": 40,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/nweb_frec_horario_plaza_constitucion_-_la_plata_12_12_2026_h_6_vs_0.pdf",
+   "vigencia": "2026-12-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Roca",
+   "ramal": "La Plata → Constitución",
+   "franja": "pico",
+   "intervalo": 24,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/nweb_frec_horario_plaza_constitucion_-_la_plata_12_12_2026_h_6_vs_0.pdf",
+   "vigencia": "2026-12-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Roca",
+   "ramal": "La Plata → Constitución",
+   "franja": "valle",
+   "intervalo": 30,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/nweb_frec_horario_plaza_constitucion_-_la_plata_12_12_2026_h_6_vs_0.pdf",
+   "vigencia": "2026-12-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Roca",
+   "ramal": "La Plata → Constitución",
+   "franja": "noche",
+   "intervalo": 39,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/nweb_frec_horario_plaza_constitucion_-_la_plata_12_12_2026_h_6_vs_0.pdf",
+   "vigencia": "2026-12-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Roca",
+   "ramal": "La Plata → Constitución",
+   "franja": "finde",
+   "intervalo": 40,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/nweb_frec_horario_plaza_constitucion_-_la_plata_12_12_2026_h_6_vs_0.pdf",
+   "vigencia": "2026-12-12",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "San Martín",
+   "ramal": "Retiro → Doctor Cabred",
+   "franja": "pico",
+   "intervalo": 16,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_dr_cabred_-_horarios_2026-12-09_v2_web.pdf",
+   "vigencia": "2026-12-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "San Martín",
+   "ramal": "Retiro → Doctor Cabred",
+   "franja": "valle",
+   "intervalo": 20,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_dr_cabred_-_horarios_2026-12-09_v2_web.pdf",
+   "vigencia": "2026-12-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "San Martín",
+   "ramal": "Retiro → Doctor Cabred",
+   "franja": "noche",
+   "intervalo": 16,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_dr_cabred_-_horarios_2026-12-09_v2_web.pdf",
+   "vigencia": "2026-12-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "San Martín",
+   "ramal": "Retiro → Doctor Cabred",
+   "franja": "finde",
+   "intervalo": 22,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_dr_cabred_-_horarios_2026-12-09_v2_web.pdf",
+   "vigencia": "2026-12-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "San Martín",
+   "ramal": "Doctor Cabred → Retiro",
+   "franja": "pico",
+   "intervalo": 15,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_dr_cabred_-_horarios_2026-12-09_v2_web.pdf",
+   "vigencia": "2026-12-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "San Martín",
+   "ramal": "Doctor Cabred → Retiro",
+   "franja": "valle",
+   "intervalo": 19,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_dr_cabred_-_horarios_2026-12-09_v2_web.pdf",
+   "vigencia": "2026-12-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "San Martín",
+   "ramal": "Doctor Cabred → Retiro",
+   "franja": "noche",
+   "intervalo": 24,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_dr_cabred_-_horarios_2026-12-09_v2_web.pdf",
+   "vigencia": "2026-12-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "San Martín",
+   "ramal": "Doctor Cabred → Retiro",
+   "franja": "finde",
+   "intervalo": 21,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/retiro_-_dr_cabred_-_horarios_2026-12-09_v2_web.pdf",
+   "vigencia": "2026-12-09",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Doctor Antonio Sáenz → González Catán",
+   "franja": "pico",
+   "intervalo": 23,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Doctor Antonio Sáenz → González Catán",
+   "franja": "valle",
+   "intervalo": 29,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Doctor Antonio Sáenz → González Catán",
+   "franja": "noche",
+   "intervalo": 32,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Doctor Antonio Sáenz → González Catán",
+   "franja": "finde",
+   "intervalo": 30,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "González Catán → Doctor Antonio Sáenz",
+   "franja": "pico",
+   "intervalo": 24,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "González Catán → Doctor Antonio Sáenz",
+   "franja": "valle",
+   "intervalo": 30,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "González Catán → Doctor Antonio Sáenz",
+   "franja": "noche",
+   "intervalo": 33,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "González Catán → Doctor Antonio Sáenz",
+   "franja": "finde",
+   "intervalo": 30,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Tapiales → Marinos del Crucero General Belgrano",
+   "franja": "pico",
+   "intervalo": 45,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Tapiales → Marinos del Crucero General Belgrano",
+   "franja": "valle",
+   "intervalo": 44,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Tapiales → Marinos del Crucero General Belgrano",
+   "franja": "noche",
+   "intervalo": 46,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Tapiales → Marinos del Crucero General Belgrano",
+   "franja": "finde",
+   "intervalo": 45,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Marinos del Crucero General Belgrano → Tapiales",
+   "franja": "pico",
+   "intervalo": 43,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Marinos del Crucero General Belgrano → Tapiales",
+   "franja": "valle",
+   "intervalo": 44,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Marinos del Crucero General Belgrano → Tapiales",
+   "franja": "noche",
+   "intervalo": 44,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Belgrano Sur",
+   "ramal": "Marinos del Crucero General Belgrano → Tapiales",
+   "franja": "finde",
+   "intervalo": 46,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/dr_saenz_-_g_catan_-_tapiales_-_marinos_-_horarios_2026-05-25_-_web.pdf",
+   "vigencia": "2026-05-25",
+   "consultado": "2026-12-13",
+   "revisar": "Diagrama especial por obras vigente desde el 25/05/2026: el ramal M. C. G. Belgrano sale desde Tapiales. Revisar cuando termine la obra."
+  },
+  {
+   "linea": "Tren de la Costa",
+   "ramal": "Avenida Maipú → Delta",
+   "franja": "pico",
+   "intervalo": 20,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/tren_de_la_costa_-_horarios_2026-01-02_-_web.pdf",
+   "vigencia": "2026-01-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Tren de la Costa",
+   "ramal": "Avenida Maipú → Delta",
+   "franja": "valle",
+   "intervalo": 30,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/tren_de_la_costa_-_horarios_2026-01-02_-_web.pdf",
+   "vigencia": "2026-01-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Tren de la Costa",
+   "ramal": "Avenida Maipú → Delta",
+   "franja": "noche",
+   "intervalo": 30,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/tren_de_la_costa_-_horarios_2026-01-02_-_web.pdf",
+   "vigencia": "2026-01-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Tren de la Costa",
+   "ramal": "Avenida Maipú → Delta",
+   "franja": "finde",
+   "intervalo": 20,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/tren_de_la_costa_-_horarios_2026-01-02_-_web.pdf",
+   "vigencia": "2026-01-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Tren de la Costa",
+   "ramal": "Delta → Avenida Maipú",
+   "franja": "pico",
+   "intervalo": 20,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/tren_de_la_costa_-_horarios_2026-01-02_-_web.pdf",
+   "vigencia": "2026-01-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Tren de la Costa",
+   "ramal": "Delta → Avenida Maipú",
+   "franja": "valle",
+   "intervalo": 30,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/tren_de_la_costa_-_horarios_2026-01-02_-_web.pdf",
+   "vigencia": "2026-01-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Tren de la Costa",
+   "ramal": "Delta → Avenida Maipú",
+   "franja": "noche",
+   "intervalo": 30,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/tren_de_la_costa_-_horarios_2026-01-02_-_web.pdf",
+   "vigencia": "2026-01-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Tren de la Costa",
+   "ramal": "Delta → Avenida Maipú",
+   "franja": "finde",
+   "intervalo": 20,
+   "operador": "Trenes Argentinos",
+   "fuente": "https://www.argentina.gob.ar/sites/default/files/tren_de_la_costa_-_horarios_2026-01-02_-_web.pdf",
+   "vigencia": "2026-01-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Norte",
+   "ramal": "Retiro → Villa Rosa",
+   "franja": "pico",
+   "intervalo": 14,
+   "operador": "Ferrovías",
+   "fuente": "https://ferrovias.com.ar/wp-content/uploads/2026/06/Mural-H21-web-completo.pdf",
+   "vigencia": "2026-05-19",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Norte",
+   "ramal": "Retiro → Villa Rosa",
+   "franja": "valle",
+   "intervalo": 17,
+   "operador": "Ferrovías",
+   "fuente": "https://ferrovias.com.ar/wp-content/uploads/2026/06/Mural-H21-web-completo.pdf",
+   "vigencia": "2026-05-19",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Norte",
+   "ramal": "Retiro → Villa Rosa",
+   "franja": "noche",
+   "intervalo": 25,
+   "operador": "Ferrovías",
+   "fuente": "https://ferrovias.com.ar/wp-content/uploads/2026/06/Mural-H21-web-completo.pdf",
+   "vigencia": "2026-05-19",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Norte",
+   "ramal": "Retiro → Villa Rosa",
+   "franja": "finde",
+   "intervalo": 22,
+   "operador": "Ferrovías",
+   "fuente": "https://ferrovias.com.ar/wp-content/uploads/2026/06/Mural-H21-web-completo.pdf",
+   "vigencia": "2026-05-19",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Norte",
+   "ramal": "Villa Rosa → Retiro",
+   "franja": "pico",
+   "intervalo": 14,
+   "operador": "Ferrovías",
+   "fuente": "https://ferrovias.com.ar/wp-content/uploads/2026/06/Mural-H21-web-completo.pdf",
+   "vigencia": "2026-05-19",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Norte",
+   "ramal": "Villa Rosa → Retiro",
+   "franja": "valle",
+   "intervalo": 18,
+   "operador": "Ferrovías",
+   "fuente": "https://ferrovias.com.ar/wp-content/uploads/2026/06/Mural-H21-web-completo.pdf",
+   "vigencia": "2026-05-19",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Norte",
+   "ramal": "Villa Rosa → Retiro",
+   "franja": "noche",
+   "intervalo": 29,
+   "operador": "Ferrovías",
+   "fuente": "https://ferrovias.com.ar/wp-content/uploads/2026/06/Mural-H21-web-completo.pdf",
+   "vigencia": "2026-05-19",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Belgrano Norte",
+   "ramal": "Villa Rosa → Retiro",
+   "franja": "finde",
+   "intervalo": 22,
+   "operador": "Ferrovías",
+   "fuente": "https://ferrovias.com.ar/wp-content/uploads/2026/06/Mural-H21-web-completo.pdf",
+   "vigencia": "2026-05-19",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Urquiza",
+   "ramal": "Lacroze → General Lemos",
+   "franja": "pico",
+   "intervalo": 10,
+   "operador": "Metrovías",
+   "fuente": "https://metrovias.com.ar/wp-content/uploads/2026/04/Horarios-Urquiza-invierno-2026-WEB-2.pdf",
+   "vigencia": "2026-03-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Urquiza",
+   "ramal": "Lacroze → General Lemos",
+   "franja": "valle",
+   "intervalo": 15,
+   "operador": "Metrovías",
+   "fuente": "https://metrovias.com.ar/wp-content/uploads/2026/04/Horarios-Urquiza-invierno-2026-WEB-2.pdf",
+   "vigencia": "2026-03-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Urquiza",
+   "ramal": "Lacroze → General Lemos",
+   "franja": "noche",
+   "intervalo": 20,
+   "operador": "Metrovías",
+   "fuente": "https://metrovias.com.ar/wp-content/uploads/2026/04/Horarios-Urquiza-invierno-2026-WEB-2.pdf",
+   "vigencia": "2026-03-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Urquiza",
+   "ramal": "Lacroze → General Lemos",
+   "franja": "finde",
+   "intervalo": 20,
+   "operador": "Metrovías",
+   "fuente": "https://metrovias.com.ar/wp-content/uploads/2026/04/Horarios-Urquiza-invierno-2026-WEB-2.pdf",
+   "vigencia": "2026-03-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Urquiza",
+   "ramal": "General Lemos → Lacroze",
+   "franja": "pico",
+   "intervalo": 10,
+   "operador": "Metrovías",
+   "fuente": "https://metrovias.com.ar/wp-content/uploads/2026/04/Horarios-Urquiza-invierno-2026-WEB-2.pdf",
+   "vigencia": "2026-03-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Urquiza",
+   "ramal": "General Lemos → Lacroze",
+   "franja": "valle",
+   "intervalo": 15,
+   "operador": "Metrovías",
+   "fuente": "https://metrovias.com.ar/wp-content/uploads/2026/04/Horarios-Urquiza-invierno-2026-WEB-2.pdf",
+   "vigencia": "2026-03-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Urquiza",
+   "ramal": "General Lemos → Lacroze",
+   "franja": "noche",
+   "intervalo": 20,
+   "operador": "Metrovías",
+   "fuente": "https://metrovias.com.ar/wp-content/uploads/2026/04/Horarios-Urquiza-invierno-2026-WEB-2.pdf",
+   "vigencia": "2026-03-02",
+   "consultado": "2026-12-13"
+  },
+  {
+   "linea": "Urquiza",
+   "ramal": "General Lemos → Lacroze",
+   "franja": "finde",
+   "intervalo": 20,
+   "operador": "Metrovías",
+   "fuente": "https://metrovias.com.ar/wp-content/uploads/2026/04/Horarios-Urquiza-invierno-2026-WEB-2.pdf",
+   "vigencia": "2026-03-02",
+   "consultado": "2026-12-13"
+  }
+ ]
+}

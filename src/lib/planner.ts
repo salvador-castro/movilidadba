@@ -95,6 +95,10 @@ export interface OpcionTransporte {
   lineas: { label: string; color: string }[];
   titulo: string;
   detalle: string;
+  /** Intervalo entre pasadas en la franja actual, para "cada X min" */
+  cadaMin?: number | null;
+  /** Frecuencia aproximada (datos viejos): se muestra "cada ~X min" */
+  cadaAprox?: boolean;
   /** Pasos y geometría; los colectivos los piden recién al elegirlos. */
   plan?: { steps: PasoTransporte[]; geo: TransitGeo | null };
   recorrido?: string;

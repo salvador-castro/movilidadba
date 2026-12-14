@@ -19,6 +19,7 @@ import {
   type RutaCalle,
   type TransitGeo,
 } from "@/lib/planner";
+import type { Favorito } from "@/lib/types";
 import AddressInput from "./AddressInput";
 import StepList from "./StepList";
 import { IconSwap, MODO_ICON } from "./icons";
@@ -36,6 +37,7 @@ interface Props {
   onSetTransitGeo: (geo: TransitGeo | null) => void;
   /** Copia el link del viaje; false si el navegador no lo permitió. */
   onCopiarLink?: () => Promise<boolean>;
+  favoritos?: Favorito[];
 }
 
 type Fuente = "subte" | "tren" | "colectivo";
@@ -241,6 +243,7 @@ export default function RoutePlanner({
   onSetRouteColor,
   onSetTransitGeo,
   onCopiarLink,
+  favoritos,
 }: Props) {
   const a = origen.coords;
   const b = destino.coords;
@@ -496,6 +499,7 @@ export default function RoutePlanner({
         notFoundMsg="No se encontró la dirección de origen."
         onError={setErrorCampo}
         onResolved={(c) => !b && onFlyTo(c.lng, c.lat)}
+        favoritos={favoritos}
       />
       <div className="relative flex justify-end">
         <button
@@ -516,6 +520,7 @@ export default function RoutePlanner({
         notFoundMsg="No se encontró la dirección de destino."
         onError={setErrorCampo}
         onResolved={(c) => !a && onFlyTo(c.lng, c.lat)}
+        favoritos={favoritos}
       />
 
       {errorCampo && <p className="text-xs text-amber-400">{errorCampo}</p>}

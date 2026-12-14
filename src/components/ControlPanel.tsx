@@ -153,7 +153,7 @@ export default function ControlPanel({
                   setBusqueda(e.target.value);
                   sugSearch.query(e.target.value);
                 }}
-                onKeyDown={(e) => teclaSugerencias(e, sugSearch, seleccionarSugSearch)}
+                onKeyDown={(e) => teclaSugerencias(e, sugSearch, sugSearch.items, seleccionarSugSearch)}
                 onFocus={() => sugSearch.items.length > 0 && sugSearch.reopen()}
                 onBlur={() => setTimeout(sugSearch.close, 150)}
                 autoComplete="off"

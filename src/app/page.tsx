@@ -344,6 +344,7 @@ export default function Home() {
               onSetRouteColor={setRouteColor}
               onSetTransitGeo={setTransitGeo}
               onCopiarLink={copiarLink}
+              favoritos={favoritos}
             />
           }
         />

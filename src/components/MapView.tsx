@@ -74,8 +74,19 @@ function personalizarBase(map: maplibregl.Map) {
     );
   }
 
-  for (const id of ["roadname_major", "roadname_pri"]) {
-    if (map.getLayer(id)) map.setPaintProperty(id, "text-color", "#5b4a3a");
+  // Nombres de avenidas desde zoom de ciudad (Voyager: 13–15), con halo
+  // blanco para leerse sobre la línea naranja
+  const nombres: [string, number][] = [
+    ["roadname_major", 11.5],
+    ["roadname_pri", 12],
+    ["roadname_sec", 13.5],
+  ];
+  for (const [id, desde] of nombres) {
+    if (!map.getLayer(id)) continue;
+    map.setLayerZoomRange(id, desde, 24);
+    map.setPaintProperty(id, "text-color", "#4a3a2c");
+    map.setPaintProperty(id, "text-halo-color", "#ffffff");
+    map.setPaintProperty(id, "text-halo-width", 1.6);
   }
   // Edificios recién desde zoom 15: a zoom de ciudad ensucian el mapa
   for (const id of ["building", "building-top"]) {
@@ -401,6 +412,13 @@ export default function MapView({
 
       const el = document.createElement("div");
       el.setAttribute("role", "menu");
+      const cerrar = document.createElement("button");
+      cerrar.type = "button";
+      cerrar.className = "ctx-menu-close";
+      cerrar.setAttribute("aria-label", "Cerrar menú");
+      cerrar.textContent = "×";
+      cerrar.addEventListener("click", cerrarMenu);
+      el.append(cerrar);
       if (sel) {
         const t = document.createElement("div");
         t.className = "ctx-menu-title";
@@ -431,6 +449,8 @@ export default function MapView({
       menuPopup.current?.remove();
       menuPopup.current = new maplibregl.Popup({
         closeButton: false,
+        // El cierre por click en el mapa lo maneja el handler de "click"
+        closeOnClick: false,
         className: "ctx-popup",
         offset: 10,
         maxWidth: "260px",
@@ -438,8 +458,17 @@ export default function MapView({
         .setLngLat(at)
         .setDOMContent(el)
         .addTo(map);
-      (el.querySelector("button") as HTMLButtonElement | null)?.focus({ preventScroll: true });
+      (el.querySelector(".ctx-menu-item") as HTMLButtonElement | null)?.focus({ preventScroll: true });
     }
+
+    function cerrarMenu() {
+      menuPopup.current?.remove();
+      menuPopup.current = null;
+    }
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && menuPopup.current) cerrarMenu();
+    };
+    document.addEventListener("keydown", alTeclear);
 
     // Click (o click derecho): menú contextual; en modo "colocar pin" marca el punto.
     map.on("click", (e) => {
@@ -448,6 +477,11 @@ export default function MapView({
         return;
       }
       onSelectRef.current(null);
+      // Con el menú abierto, un click en el mapa solo lo cierra (no abre otro)
+      if (menuPopup.current?.isOpen()) {
+        cerrarMenu();
+        return;
+      }
       if (onMenuRef.current) abrirMenu(e.point, e.lngLat);
     });
     map.on("contextmenu", (e) => {
@@ -475,6 +509,7 @@ export default function MapView({
 
     const timersAlMontar = timers.current;
     return () => {
+      document.removeEventListener("keydown", alTeclear);
       Object.values(timersAlMontar).forEach(clearInterval);
       map.remove();
       mapRef.current = null;
@@ -859,6 +894,7 @@ export default function MapView({
     if (searchResult) {
       const el = document.createElement("div");
       el.className = "pick-marker";
+      el.style.pointerEvents = "none";
       el.textContent = "\u{1F3AF}";
       searchMarker.current = new maplibregl.Marker({ element: el, anchor: "bottom" })
         .setLngLat([searchResult.lng, searchResult.lat])

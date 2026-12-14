@@ -176,11 +176,36 @@ body {
 
 /* --- Menú contextual del mapa (Desde aquí / Hasta aquí / Más información) --- */
 .ctx-popup .maplibregl-popup-content {
+  position: relative;
   padding: 6px !important;
   min-width: 190px;
 }
+.ctx-menu-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+/* Sin título, el primer ítem baja para no quedar debajo de la × */
+.ctx-menu-close + .ctx-menu-item {
+  margin-top: 22px;
+}
+.ctx-menu-close:hover,
+.ctx-menu-close:focus-visible {
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent);
+  outline: none;
+}
 .ctx-menu-title {
-  padding: 4px 8px 6px;
+  padding: 4px 28px 6px 8px;
   font-size: 12px;
   font-weight: 600;
   color: var(--color-ink);

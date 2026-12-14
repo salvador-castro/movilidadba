@@ -23,6 +23,8 @@ interface Props {
   onSignOut: () => void;
   searchResult: { lng: number; lat: number; label: string } | null;
   onClearSearch: () => void;
+  /** Usa la dirección buscada como origen o destino del viaje */
+  onUsarBusqueda: (accion: "desde" | "hasta") => void;
   /** Planificador "Cómo llegar" */
   planner: React.ReactNode;
 }
@@ -42,6 +44,7 @@ export default function ControlPanel({
   onSignOut,
   searchResult,
   onClearSearch,
+  onUsarBusqueda,
   planner,
 }: Props) {
   const [abierto, setAbierto] = useState(true);
@@ -229,16 +232,32 @@ export default function ControlPanel({
 
           {/* Resultado de búsqueda */}
           {searchResult && (
-            <div className="animate-fade-up mt-2 flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2">
-              <span className="text-base">🎯</span>
-              <span className="min-w-0 flex-1 truncate text-sm text-ink">{searchResult.label}</span>
-              <button
-                onClick={onClearSearch}
-                aria-label="Borrar búsqueda"
-                className="shrink-0 rounded-lg px-1.5 py-1 text-muted transition hover:text-red-400"
-              >
-                ✕
-              </button>
+            <div className="animate-fade-up mt-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🎯</span>
+                <span className="min-w-0 flex-1 truncate text-sm text-ink">{searchResult.label}</span>
+                <button
+                  onClick={onClearSearch}
+                  aria-label="Borrar búsqueda"
+                  className="shrink-0 rounded-lg px-1.5 py-1 text-muted transition hover:text-red-400"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="mt-2 flex gap-2">
+                <button
+                  onClick={() => onUsarBusqueda("desde")}
+                  className="flex-1 rounded-lg bg-panel-soft px-2 py-1.5 text-xs font-medium text-ink transition hover:bg-accent/20"
+                >
+                  <span className="mr-1 font-bold text-emerald-400">A</span> Desde aquí
+                </button>
+                <button
+                  onClick={() => onUsarBusqueda("hasta")}
+                  className="flex-1 rounded-lg bg-panel-soft px-2 py-1.5 text-xs font-medium text-ink transition hover:bg-accent/20"
+                >
+                  <span className="mr-1 font-bold text-rose-400">B</span> Hasta aquí
+                </button>
+              </div>
             </div>
           )}
 

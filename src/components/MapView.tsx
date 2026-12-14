@@ -20,31 +20,63 @@ const PREMETRO_COLOR = "#F38733";
 const MAP_STYLE =
   "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json";
 
-const AVENIDA = "#f5a35c";
-const AVENIDA_BORDE = "#e08a3c";
-const AUTOPISTA = "#ec7f2c";
+const AVENIDA = "#f2994a";
+const AVENIDA_SECUNDARIA = "#f6c08c";
+const AUTOPISTA = "#e8772e";
 
-/** Ajusta la base: avenidas en naranja, sin edificios a zoom bajo y sin barrios de OSM. */
+type Interp = ["interpolate", ["linear"], ["zoom"], ...number[]];
+const ancho = (...stops: number[]): Interp => ["interpolate", ["linear"], ["zoom"], ...stops];
+
+// Relleno más ancho a zoom de ciudad: con el de Voyager (0,3–2 px) lo que se
+// veía era el borde, y las avenidas de doble mano quedaban como dos líneas.
+const ANCHO_AVENIDA = ancho(10, 0.8, 12, 1.6, 13, 2.2, 14, 4, 16, 8, 18, 16);
+const ANCHO_AUTOPISTA = ancho(10, 1.2, 12, 2.2, 13, 3, 14, 5, 16, 9, 18, 20);
+const ANCHO_SECUNDARIA = ancho(11, 0.6, 13, 1.4, 14, 3, 16, 6, 18, 14);
+
+/**
+ * Ajusta la base al estilo de "Cómo llego": avenidas en naranja con borde
+ * claro (el de Voyager), avenidas "secundarias" de OSM en naranja suave para
+ * que no corten de golpe, sin edificios a zoom bajo y sin barrios de OSM.
+ */
 function personalizarBase(map: maplibregl.Map) {
-  const pintar = (id: string, prop: "line-color" | "text-color", valor: string) => {
-    if (map.getLayer(id)) map.setPaintProperty(id, prop, valor);
+  const pintar = (id: string, color: string, width: Interp) => {
+    if (!map.getLayer(id)) return;
+    map.setPaintProperty(id, "line-color", color);
+    map.setPaintProperty(id, "line-width", width);
   };
-  for (const id of ["road_pri_fill_noramp", "road_pri_fill_ramp", "bridge_pri_fill", "tunnel_pri_fill"]) {
-    pintar(id, "line-color", AVENIDA);
+  for (const pre of ["road", "bridge", "tunnel"]) {
+    const suf = pre === "road" ? "_noramp" : "";
+    pintar(`${pre}_pri_fill${suf}`, AVENIDA, ANCHO_AVENIDA);
+    pintar(`${pre}_trunk_fill${suf}`, AUTOPISTA, ANCHO_AUTOPISTA);
+    pintar(`${pre}_mot_fill${suf}`, AUTOPISTA, ANCHO_AUTOPISTA);
   }
-  for (const id of ["road_pri_case_noramp", "road_pri_case_ramp", "bridge_pri_case", "tunnel_pri_case"]) {
-    pintar(id, "line-color", AVENIDA_BORDE);
+  for (const id of ["road_pri_fill_ramp", "road_trunk_fill_ramp", "road_mot_fill_ramp"]) {
+    if (map.getLayer(id)) map.setPaintProperty(id, "line-color", AVENIDA);
   }
-  for (const t of ["trunk", "mot"]) {
-    for (const id of [`road_${t}_fill_noramp`, `road_${t}_fill_ramp`, `bridge_${t}_fill`, `tunnel_${t}_fill`]) {
-      pintar(id, "line-color", AUTOPISTA);
-    }
-    for (const id of [`road_${t}_case_noramp`, `road_${t}_case_ramp`, `bridge_${t}_case`, `tunnel_${t}_case`]) {
-      pintar(id, "line-color", AVENIDA_BORDE);
-    }
+
+  // En OSM muchas avenidas porteñas son "secondary" y Voyager recién las
+  // rellena desde zoom 13 (y junto con las calles "tertiary"). Se agrega una
+  // capa solo para las secundarias, desde zoom 11.
+  const capas = map.getStyle().layers;
+  for (const base of ["road_sec_fill_noramp", "bridge_sec_fill"]) {
+    const def = capas.find((l) => l.id === base);
+    if (!def || def.type !== "line" || map.getLayer(`mba_${base}`)) continue;
+    const siguiente = capas[capas.indexOf(def) + 1]?.id;
+    map.addLayer(
+      {
+        ...def,
+        id: `mba_${base}`,
+        minzoom: 11,
+        filter: ["all", def.filter ?? true, ["==", ["get", "kind_detail"], "secondary"]],
+        paint: { ...def.paint, "line-color": AVENIDA_SECUNDARIA, "line-width": ANCHO_SECUNDARIA },
+      } as maplibregl.LineLayerSpecification,
+      siguiente,
+    );
   }
-  // Los nombres de avenidas aparecen antes (zoom 13 → 12.5) y más marcados
-  for (const id of ["roadname_major", "roadname_pri"]) pintar(id, "text-color", "#5b4a3a");
+
+  for (const id of ["roadname_major", "roadname_pri"]) {
+    if (map.getLayer(id)) map.setPaintProperty(id, "text-color", "#5b4a3a");
+  }
   // Edificios recién desde zoom 15: a zoom de ciudad ensucian el mapa
   for (const id of ["building", "building-top"]) {
     if (map.getLayer(id)) map.setLayerZoomRange(id, 15, 24);

@@ -6,6 +6,7 @@ import { LAYERS } from "@/lib/layers";
 import type { Favorito, LayerKey, LayerVisibility } from "@/lib/types";
 import SubteStatus from "./SubteStatus";
 import TrenStatus from "./TrenStatus";
+import { useBottomSheet, useEsMovil } from "./useBottomSheet";
 import { SugDropdown, teclaSugerencias, useSugerencias, type Sugerencia } from "./planner/AddressInput";
 
 interface Props {
@@ -44,6 +45,9 @@ export default function ControlPanel({
   planner,
 }: Props) {
   const [abierto, setAbierto] = useState(true);
+  // En pantallas chicas el panel es un bottom sheet y el mapa queda a la vista
+  const movil = useEsMovil();
+  const hoja = useBottomSheet("medio");
   const [capasAbiertas, setCapasAbiertas] = useState(false);
   const [subteAbierto, setSubteAbierto] = useState(false);
   const [trenAbierto, setTrenAbierto] = useState(false);
@@ -109,7 +113,7 @@ export default function ControlPanel({
 
   return (
     <>
-      {!abierto && (
+      {!abierto && !movil && (
         <button
           onClick={() => setAbierto(true)}
           className="glass animate-fade-up pointer-events-auto absolute left-4 top-4 z-30 rounded-xl px-4 py-2.5 text-sm font-semibold text-ink shadow-xl"
@@ -119,12 +123,50 @@ export default function ControlPanel({
       )}
 
       <aside
-        className={`glass pointer-events-auto absolute bottom-0 left-0 top-0 z-30 flex w-[min(92vw,376px)] flex-col shadow-2xl transition-transform duration-300 ${
-          abierto ? "translate-x-0" : "-translate-x-full"
-        }`}
+        aria-label="Panel de búsqueda y viaje"
+        className={
+          movil
+            ? `glass pointer-events-auto absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden rounded-t-2xl shadow-2xl ${
+                hoja.arrastrando ? "" : "transition-[height] duration-300 ease-out"
+              }`
+            : `glass pointer-events-auto absolute bottom-0 left-0 top-0 z-30 flex w-[min(92vw,376px)] flex-col shadow-2xl transition-transform duration-300 ${
+                abierto ? "translate-x-0" : "-translate-x-full"
+              }`
+        }
+        style={
+          movil
+            ? { height: hoja.alto, background: "color-mix(in srgb, var(--color-panel) 96%, transparent)" }
+            : undefined
+        }
+        // Con el teclado abierto conviene ver todo el panel
+        onFocusCapture={(e) => {
+          if (movil && e.target instanceof HTMLInputElement && hoja.estado !== "completo") hoja.setEstado("completo");
+        }}
       >
+        {/* Asa del bottom sheet: arrastrar cambia el alto; un toque colapsa o abre */}
+        {movil && (
+          <div
+            {...hoja.asa}
+            role="button"
+            tabIndex={0}
+            aria-label={hoja.estado === "colapsado" ? "Expandir panel" : "Colapsar panel"}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                hoja.setEstado(hoja.estado === "colapsado" ? "medio" : "colapsado");
+              }
+            }}
+            className="flex shrink-0 cursor-grab touch-none justify-center pb-1 pt-2.5 active:cursor-grabbing"
+          >
+            <span className="h-1.5 w-10 rounded-full bg-line" />
+          </div>
+        )}
+
         {/* Header */}
-        <div className="flex items-center gap-3 border-b border-line px-4 py-4">
+        <div
+          {...(movil ? hoja.asa : {})}
+          className={`flex shrink-0 items-center gap-3 border-b border-line px-4 ${movil ? "touch-none py-2.5" : "py-4"}`}
+        >
           <div
             className="flex h-10 w-10 items-center justify-center rounded-xl text-xl"
             style={{ background: "linear-gradient(135deg,var(--color-accent),var(--color-accent-2))" }}
@@ -135,13 +177,15 @@ export default function ControlPanel({
             <h1 className="text-[15px] font-bold leading-tight text-ink">Movilidad BA</h1>
             <p className="text-xs text-muted">Cómo moverte por la Ciudad</p>
           </div>
-          <button
-            onClick={() => setAbierto(false)}
-            aria-label="Ocultar panel"
-            className="rounded-lg px-2 py-1 text-muted transition hover:bg-panel-soft hover:text-ink"
-          >
-            ✕
-          </button>
+          {!movil && (
+            <button
+              onClick={() => setAbierto(false)}
+              aria-label="Ocultar panel"
+              className="rounded-lg px-2 py-1 text-muted transition hover:bg-panel-soft hover:text-ink"
+            >
+              ✕
+            </button>
+          )}
         </div>
 
         <div className="scroll-thin flex-1 overflow-y-auto px-4 py-4">

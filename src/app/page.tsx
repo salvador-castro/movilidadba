@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { User } from "@supabase/supabase-js";
-import { createClient } from "@/utils/supabase/client";
 import { defaultVisibility } from "@/lib/layers";
 import type { Favorito, LayerKey, SeleccionMapa } from "@/lib/types";
 import {
@@ -56,8 +55,16 @@ interface PendingFav {
   sugerido?: string;
 }
 
+type Supabase = ReturnType<(typeof import("@/utils/supabase/client"))["createClient"]>;
+let supabasePromise: Promise<Supabase> | null = null;
+
+/** Supabase (sesión y favoritos) se baja aparte: el mapa y el planificador no lo esperan. */
+function supabaseCliente(): Promise<Supabase> {
+  supabasePromise ??= import("@/utils/supabase/client").then((m) => m.createClient());
+  return supabasePromise;
+}
+
 export default function Home() {
-  const supabase = useMemo(() => createClient(), []);
 
   const [visibility, setVisibility] = useState(defaultVisibility());
   const [colectivosFiltro, setColectivosFiltro] = useState("");
@@ -131,7 +138,8 @@ export default function Home() {
     [programarUrl],
   );
 
-  // Al cargar el mapa se restaura el viaje del link; con A y B el cálculo arranca solo
+  // Apenas se crea el mapa (sin esperar estilo ni tiles) se restaura el viaje del
+  // link; con A y B el cálculo arranca solo y se dibuja cuando el mapa termina de cargar
   const restaurarDesdeUrl = useCallback(() => {
     if (restauradoRef.current) return;
     restauradoRef.current = true;
@@ -207,26 +215,35 @@ export default function Home() {
 
   /* --- Sesion + favoritos --- */
   const cargarFavoritos = useCallback(async () => {
+    const supabase = await supabaseCliente();
     const { data } = await supabase
       .from("favoritos")
       .select("*")
       .order("created_at", { ascending: false });
     setFavoritos((data as Favorito[]) ?? []);
-  }, [supabase]);
+  }, []);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      setUser(data.user);
-      if (data.user) cargarFavoritos();
+    let cancelado = false;
+    let desuscribir: (() => void) | undefined;
+    supabaseCliente().then((supabase) => {
+      if (cancelado) return;
+      supabase.auth.getUser().then(({ data }) => {
+        setUser(data.user);
+        if (data.user) cargarFavoritos();
+      });
+      const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+        setUser(session?.user ?? null);
+        if (session?.user) cargarFavoritos();
+        else setFavoritos([]);
+      });
+      desuscribir = () => sub.subscription.unsubscribe();
     });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
-      setUser(session?.user ?? null);
-      if (session?.user) cargarFavoritos();
-      else setFavoritos([]);
-    });
-    return () => sub.subscription.unsubscribe();
-  }, [supabase, cargarFavoritos]);
+    return () => {
+      cancelado = true;
+      desuscribir?.();
+    };
+  }, [cargarFavoritos]);
 
   /* --- Handlers --- */
   const toggleLayer = useCallback((key: LayerKey) => {
@@ -266,6 +283,7 @@ export default function Home() {
   const guardarFavorito = useCallback(
     async (label: string, address: string) => {
       if (!pendingFav) return;
+      const supabase = await supabaseCliente();
       const { error } = await supabase.from("favoritos").insert({
         label,
         address: address || null,
@@ -277,22 +295,23 @@ export default function Home() {
       setPendingFav(null);
       await cargarFavoritos();
     },
-    [supabase, pendingFav, cargarFavoritos],
+    [pendingFav, cargarFavoritos],
   );
 
   const eliminarFavorito = useCallback(
     async (id: string): Promise<boolean> => {
+      const supabase = await supabaseCliente();
       const { error } = await supabase.from("favoritos").delete().eq("id", id);
       if (error) return false;
       await cargarFavoritos();
       return true;
     },
-    [supabase, cargarFavoritos],
+    [cargarFavoritos],
   );
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
-  }, [supabase]);
+    await (await supabaseCliente()).auth.signOut();
+  }, []);
 
   return (
     <main className="fixed inset-0 overflow-hidden">

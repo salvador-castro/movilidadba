@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import path from "path";
 import {
+  caminarTodoMin,
   footRoute,
+  MAX_ACCESO_KM,
   haversineKm,
   lineFeature,
   loadJson,
@@ -193,8 +195,10 @@ export async function GET(request: NextRequest) {
 
     // Try every combination of nearby boarding/alighting stations and keep the fastest
     let best: Plan | null = null;
-    for (const o of kNearest(stations, origin, CANDIDATES)) {
-      for (const d of kNearest(stations, dest, CANDIDATES)) {
+    // Stations further than MAX_ACCESO_KM are not an option: better to walk or take something else
+    const cerca = (p: LngLat) => kNearest(stations, p, CANDIDATES).filter((x) => x.km <= MAX_ACCESO_KM);
+    for (const o of cerca(origin)) {
+      for (const d of cerca(dest)) {
         if (o.st === d.st) continue;
         let legs: Leg[];
         const lA = lineLabel(o.st);
@@ -256,6 +260,9 @@ export async function GET(request: NextRequest) {
     const walkA = walkIn?.min ?? best.walkA;
     const walkB = walkOut?.min ?? best.walkB;
     const total = best.total - best.walkA - best.walkB + walkA + walkB;
+    if (total > caminarTodoMin(origin, dest)) {
+      return NextResponse.json({ error: "Caminando se llega antes que en subte" }, { status: 404 });
+    }
 
     const steps: Paso[] = [
       {

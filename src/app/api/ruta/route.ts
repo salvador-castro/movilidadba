@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { rutaUsig, unirExtremos, type PerfilUsig } from "@/lib/usigRuteo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,8 +12,17 @@ const ROUTERS: Record<string, string> = {
   driving: "https://routing.openstreetmap.de/routed-car/route/v1/driving",
 };
 
+// A pie y en auto se usa primero USIG, el motor de "Cómo llego": camina a
+// 5 km/h por la grilla de calles (FOSSGIS va por sendas y cruces de OSM y
+// dibuja escalones) y usa velocidades urbanas para el auto (FOSSGIS calcula
+// sin tránsito, ~35 km/h). FOSSGIS queda como respaldo.
+const PERFIL_USIG: Record<string, PerfilUsig | undefined> = {
+  foot: "pie",
+  driving: "auto",
+};
+
 /**
- * Proxy para calcular una ruta entre dos puntos usando OSRM.
+ * Ruta entre dos puntos: USIG (pie/auto) con respaldo OSRM de FOSSGIS.
  * ?olng=&olat=&dlng=&dlat=&mode=foot|bike|driving
  * Devuelve: { geometry: LineString, distance: metros, duration: segundos }
  */
@@ -27,7 +37,17 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Faltan parámetros" }, { status: 400 });
   }
 
-  const base = ROUTERS[sp.get("mode") ?? "foot"] ?? ROUTERS.foot;
+  const mode = ROUTERS[sp.get("mode") ?? ""] ? (sp.get("mode") as string) : "foot";
+  const from: [number, number] = [Number(olng), Number(olat)];
+  const to: [number, number] = [Number(dlng), Number(dlat)];
+
+  const perfil = PERFIL_USIG[mode];
+  if (perfil) {
+    const usig = await rutaUsig(perfil, from, to);
+    if (usig) return NextResponse.json({ ...usig, fuente: "usig" });
+  }
+
+  const base = ROUTERS[mode];
   const url =
     `${base}/${olng},${olat};${dlng},${dlat}?overview=full&geometries=geojson&steps=true`;
 
@@ -70,7 +90,11 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json({
-      geometry: route.geometry,
+      fuente: "osrm",
+      geometry: {
+        type: "LineString",
+        coordinates: unirExtremos(from, route.geometry.coordinates, to),
+      },
       distance: Math.round(route.distance),
       duration: Math.round(route.duration),
       steps,

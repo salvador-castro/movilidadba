@@ -345,7 +345,18 @@ export default function RoutePlanner({
   const geomCalle = rutaCalle?.ok ? rutaCalle.data.geometry : null;
   const geoTransporte = modo === "transporte" && planActivo?.ok ? planActivo.data.geo : null;
   useEffect(() => {
-    if (modo !== "transporte") {
+    if (modo === "pie") {
+      // La caminata se dibuja punteada, igual que los tramos a pie del transporte
+      onRouteGeo(null);
+      onSetTransitGeo(
+        key && geomCalle
+          ? {
+              type: "FeatureCollection",
+              features: [{ type: "Feature", geometry: geomCalle, properties: { isWalk: true } }],
+            }
+          : null,
+      );
+    } else if (modo !== "transporte") {
       onSetTransitGeo(null);
       onSetRouteColor(MODO_COLOR[modo]);
       onRouteGeo(key ? geomCalle : null);

@@ -15,8 +15,101 @@ maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 // OSM colour of the Premetro E2 routes
 const PREMETRO_COLOR = "#F38733";
 
+// Base clara (CARTO Voyager) al estilo de "Cómo llego": avenidas resaltadas,
+// parques verdes y barrios; personalizarBase() ajusta los detalles.
 const MAP_STYLE =
-  "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+  "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json";
+
+const AVENIDA = "#f5a35c";
+const AVENIDA_BORDE = "#e08a3c";
+const AUTOPISTA = "#ec7f2c";
+
+/** Ajusta la base: avenidas en naranja, sin edificios a zoom bajo y sin barrios de OSM. */
+function personalizarBase(map: maplibregl.Map) {
+  const pintar = (id: string, prop: "line-color" | "text-color", valor: string) => {
+    if (map.getLayer(id)) map.setPaintProperty(id, prop, valor);
+  };
+  for (const id of ["road_pri_fill_noramp", "road_pri_fill_ramp", "bridge_pri_fill", "tunnel_pri_fill"]) {
+    pintar(id, "line-color", AVENIDA);
+  }
+  for (const id of ["road_pri_case_noramp", "road_pri_case_ramp", "bridge_pri_case", "tunnel_pri_case"]) {
+    pintar(id, "line-color", AVENIDA_BORDE);
+  }
+  for (const t of ["trunk", "mot"]) {
+    for (const id of [`road_${t}_fill_noramp`, `road_${t}_fill_ramp`, `bridge_${t}_fill`, `tunnel_${t}_fill`]) {
+      pintar(id, "line-color", AUTOPISTA);
+    }
+    for (const id of [`road_${t}_case_noramp`, `road_${t}_case_ramp`, `bridge_${t}_case`, `tunnel_${t}_case`]) {
+      pintar(id, "line-color", AVENIDA_BORDE);
+    }
+  }
+  // Los nombres de avenidas aparecen antes (zoom 13 → 12.5) y más marcados
+  for (const id of ["roadname_major", "roadname_pri"]) pintar(id, "text-color", "#5b4a3a");
+  // Edificios recién desde zoom 15: a zoom de ciudad ensucian el mapa
+  for (const id of ["building", "building-top"]) {
+    if (map.getLayer(id)) map.setLayerZoomRange(id, 15, 24);
+  }
+  // Los barrios de OSM se reemplazan por los límites oficiales (/api/barrios)
+  if (map.getLayer("place_suburbs")) map.setLayoutProperty("place_suburbs", "visibility", "none");
+}
+
+/** Límites y nombres de barrios debajo de las rutas. */
+async function agregarBarrios(map: maplibregl.Map) {
+  try {
+    const res = await fetch("/api/barrios");
+    if (!res.ok) throw new Error(String(res.status));
+    const data = (await res.json()) as {
+      limites: GeoJSON.FeatureCollection;
+      etiquetas: GeoJSON.FeatureCollection;
+    };
+    if (map.getSource("src-barrios")) return;
+    map.addSource("src-barrios", { type: "geojson", data: data.limites });
+    map.addSource("src-barrios-lbl", { type: "geojson", data: data.etiquetas });
+    const antes = map.getLayer("lyr-route-bg") ? "lyr-route-bg" : undefined;
+    map.addLayer(
+      {
+        id: "lyr-barrios",
+        type: "line",
+        source: "src-barrios",
+        paint: {
+          "line-color": "#8b7aa8",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.8, 15, 1.6],
+          "line-opacity": 0.7,
+          "line-dasharray": [3, 2],
+        },
+      },
+      antes,
+    );
+    map.addLayer(
+      {
+        id: "lyr-barrios-lbl",
+        type: "symbol",
+        source: "src-barrios-lbl",
+        minzoom: 11.5,
+        maxzoom: 16,
+        layout: {
+          "text-field": ["get", "nombre"],
+          "text-transform": "uppercase",
+          "text-font": ["Noto Sans Regular"],
+          "text-size": ["interpolate", ["linear"], ["zoom"], 11.5, 10, 14, 13],
+          "text-letter-spacing": 0.08,
+          "text-max-width": 7,
+        },
+        paint: {
+          "text-color": "#6d5a8c",
+          "text-halo-color": "#ffffff",
+          "text-halo-width": 1.6,
+          "text-opacity": 0.9,
+        },
+      },
+      antes,
+    );
+  } catch (err) {
+    // Sin barrios el mapa funciona igual; vuelven a aparecer los de OSM
+    console.warn("barrios", err);
+    if (map.getLayer("place_suburbs")) map.setLayoutProperty("place_suburbs", "visibility", "visible");
+  }
+}
 
 /** Capas que responden al click del usuario. */
 const CLICKABLE: LayerKey[] = [
@@ -155,13 +248,14 @@ export default function MapView({
       new maplibregl.AttributionControl({
         compact: true,
         customAttribution:
-          'Datos: <a href="https://data.buenosaires.gob.ar" target="_blank">BA Data</a> · API Transporte GCBA',
+          'Datos: <a href="https://data.buenosaires.gob.ar" target="_blank">BA Data</a> · API Transporte GCBA · USIG',
       }),
       "bottom-left",
     );
 
     map.on("load", () => {
       readyRef.current = true;
+      personalizarBase(map);
 
       // Fuente y capas de ruta (siempre presentes, inicialmente vacías)
       map.addSource("src-route", {
@@ -173,7 +267,7 @@ export default function MapView({
         type: "line",
         source: "src-route",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.2 },
+        paint: { "line-color": "#ffffff", "line-width": 9, "line-opacity": 0.9 },
       });
       map.addLayer({
         id: "lyr-route",
@@ -195,9 +289,9 @@ export default function MapView({
         filter: ["!", ["has", "isWalk"]],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": ["coalesce", ["get", "lineColor"], "#ffffff"],
+          "line-color": "#ffffff",
           "line-width": 10,
-          "line-opacity": 0.18,
+          "line-opacity": 0.9,
         },
       });
       map.addLayer({
@@ -212,7 +306,15 @@ export default function MapView({
           "line-opacity": 0.9,
         },
       });
-      // Walking segments — dashed overlay
+      // Walking segments — puntos oscuros sobre un borde blanco (se leen en la base clara)
+      map.addLayer({
+        id: "lyr-walk-bg",
+        type: "line",
+        source: "src-transit",
+        filter: ["has", "isWalk"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.85 },
+      });
       map.addLayer({
         id: "lyr-walk",
         type: "line",
@@ -221,13 +323,14 @@ export default function MapView({
         // Round caps on short dashes render as a dotted "walk here" line
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
-          "line-color": "#ffffff",
+          "line-color": "#334155",
           "line-width": 4,
           "line-opacity": 0.95,
           "line-dasharray": [0.6, 1.8],
         },
       });
 
+      void agregarBarrios(map);
       syncLayers();
       syncMarkers();
       onReadyRef.current?.();
@@ -395,7 +498,7 @@ export default function MapView({
             "#cccccc",
           ],
           "circle-stroke-width": 1.6,
-          "circle-stroke-color": "#0b0c12",
+          "circle-stroke-color": "#ffffff",
         },
       });
       map.addLayer({
@@ -412,8 +515,8 @@ export default function MapView({
           "text-max-width": 8,
         },
         paint: {
-          "text-color": "#e2e8f0",
-          "text-halo-color": "#0b0c12",
+          "text-color": "#1f2937",
+          "text-halo-color": "#ffffff",
           "text-halo-width": 1.5,
         },
       });
@@ -444,7 +547,7 @@ export default function MapView({
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3, 15, 6],
           "circle-color": ["get", "color"],
           "circle-stroke-width": 1.4,
-          "circle-stroke-color": "#0b0c12",
+          "circle-stroke-color": "#ffffff",
         },
       });
     }
@@ -486,7 +589,7 @@ export default function MapView({
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 15, 5],
           "circle-color": PREMETRO_COLOR,
           "circle-stroke-width": 1.4,
-          "circle-stroke-color": "#0b0c12",
+          "circle-stroke-color": "#ffffff",
         },
       });
     }
@@ -504,7 +607,7 @@ export default function MapView({
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3, 15, 6],
           "circle-color": "#ffcc00",
           "circle-stroke-width": 1.3,
-          "circle-stroke-color": "#0b0c12",
+          "circle-stroke-color": "#ffffff",
         },
       });
     }
@@ -527,7 +630,7 @@ export default function MapView({
             ["step", ["get", "bikes"], "#ef4444", 1, "#f59e0b", 4, "#22c55e"],
           ],
           "circle-stroke-width": 1.6,
-          "circle-stroke-color": "#0b0c12",
+          "circle-stroke-color": "#ffffff",
         },
       });
       map.addLayer({
@@ -544,8 +647,8 @@ export default function MapView({
           "text-max-width": 10,
         },
         paint: {
-          "text-color": "#86efac",
-          "text-halo-color": "#0b0c12",
+          "text-color": "#15803d",
+          "text-halo-color": "#ffffff",
           "text-halo-width": 1.5,
         },
       });
@@ -564,7 +667,7 @@ export default function MapView({
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 3, 15, 6],
           "circle-color": "#ff7a00",
           "circle-stroke-width": 1.2,
-          "circle-stroke-color": "#0b0c12",
+          "circle-stroke-color": "#ffffff",
         },
       });
     }
@@ -833,6 +936,7 @@ export default function MapView({
       if (firstPoint) {
         map.moveLayer("lyr-transit-bg", firstPoint);
         map.moveLayer("lyr-transit", firstPoint);
+        if (map.getLayer("lyr-walk-bg")) map.moveLayer("lyr-walk-bg", firstPoint);
         if (map.getLayer("lyr-walk")) map.moveLayer("lyr-walk", firstPoint);
       }
     }

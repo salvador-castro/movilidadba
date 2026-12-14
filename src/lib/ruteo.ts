@@ -3,6 +3,7 @@
  * (subte, tren, colectivo): distancias, caminatas y recorte de trazas.
  */
 import fs from "fs";
+import { rutaUsig } from "./usigRuteo";
 
 export type LngLat = [number, number];
 
@@ -81,6 +82,14 @@ export async function footRoute(
   from: LngLat,
   to: LngLat,
 ): Promise<{ coords: LngLat[]; min: number } | null> {
+  // USIG primero: mismos tiempos (5 km/h) y trazado que la caminata directa
+  const usig = await rutaUsig("pie", from, to, 5000);
+  if (usig) {
+    return {
+      coords: usig.geometry.coordinates,
+      min: Math.max(1, Math.round(usig.duration / 60)),
+    };
+  }
   try {
     const res = await fetch(
       `${FOOT_ROUTER}/${from[0]},${from[1]};${to[0]},${to[1]}?overview=full&geometries=geojson`,

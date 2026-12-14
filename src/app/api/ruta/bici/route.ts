@@ -101,8 +101,9 @@ export async function GET(request: NextRequest) {
       steps,
     });
   } catch (err) {
+    console.error("/api/ruta/bici", err);
     return NextResponse.json(
-      { error: "Error al calcular la ruta en bicicleta", detail: String(err) },
+      { error: "Error al calcular la ruta en bicicleta" },
       { status: 502 },
     );
   }

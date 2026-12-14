@@ -304,8 +304,9 @@ export async function GET(request: NextRequest) {
       transitGeo: { type: "FeatureCollection", features: [...features, ...stops] },
     });
   } catch (err) {
+    console.error("/api/ruta/estaciones", err);
     return NextResponse.json(
-      { error: "Error al buscar estaciones", detail: String(err) },
+      { error: "Error al buscar estaciones" },
       { status: 500 },
     );
   }

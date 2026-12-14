@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { fetchTransporte } from "@/lib/transporte";
+import { cached, fetchTransporte } from "@/lib/transporte";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,11 +26,16 @@ interface GbfsStatus {
 export async function GET() {
   try {
     const [info, status] = await Promise.all([
-      fetchTransporte<{ data: { stations: GbfsStation[] } }>(
-        "ecobici/gbfs/stationInformation",
+      // La información de estaciones casi no cambia; el estado, cada pocos segundos
+      cached("ecobici:info", 60 * 60_000, () =>
+        fetchTransporte<{ data: { stations: GbfsStation[] } }>(
+          "ecobici/gbfs/stationInformation",
+        ),
       ),
-      fetchTransporte<{ data: { stations: GbfsStatus[] } }>(
-        "ecobici/gbfs/stationStatus",
+      cached("ecobici:status", 15_000, () =>
+        fetchTransporte<{ data: { stations: GbfsStatus[] } }>(
+          "ecobici/gbfs/stationStatus",
+        ),
       ),
     ]);
 
@@ -72,8 +77,9 @@ export async function GET() {
       },
     );
   } catch (err) {
+    console.error("/api/transporte/ecobici", err);
     return NextResponse.json(
-      { error: "No se pudo obtener EcoBici", detail: String(err) },
+      { error: "No se pudo obtener EcoBici" },
       { status: 502 },
     );
   }

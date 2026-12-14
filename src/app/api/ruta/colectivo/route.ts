@@ -88,8 +88,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ opciones });
   } catch (err) {
+    console.error("/api/ruta/colectivo", err);
     return NextResponse.json(
-      { error: "No se pudieron calcular los colectivos", detail: String(err) },
+      { error: "No se pudieron calcular los colectivos" },
       { status: 500 },
     );
   }

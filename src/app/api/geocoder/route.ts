@@ -195,8 +195,9 @@ export async function GET(request: NextRequest) {
       { status: 400 },
     );
   } catch (err) {
+    console.error("/api/geocoder", err);
     return NextResponse.json(
-      { error: "Error en el geocodificador", detail: String(err) },
+      { error: "Error en el geocodificador" },
       { status: 502 },
     );
   }

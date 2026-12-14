@@ -24,7 +24,7 @@ export interface Favorito {
 
 /** Feature seleccionada en el mapa, normalizada para el panel de detalle. */
 export interface SeleccionMapa {
-  kind: LayerKey | "favorito";
+  kind: LayerKey | "favorito" | "punto";
   title: string;
   subtitle?: string;
   lng: number;

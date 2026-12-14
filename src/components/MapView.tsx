@@ -72,7 +72,11 @@ interface Props {
   onReady?: () => void;
   /** Centro y zoom al terminar cada movimiento. */
   onMoveEnd?: (v: Vista) => void;
+  /** Elección en el menú contextual de un punto o feature del mapa. */
+  onMenu?: (accion: AccionMenu, p: { lng: number; lat: number; sel: SeleccionMapa | null }) => void;
 }
+
+export type AccionMenu = "desde" | "hasta" | "info";
 
 export default function MapView({
   visibility,
@@ -90,6 +94,7 @@ export default function MapView({
   onPick,
   onReady,
   onMoveEnd,
+  onMenu,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -110,11 +115,14 @@ export default function MapView({
   const onPickRef = useRef(onPick);
   const onReadyRef = useRef(onReady);
   const onMoveEndRef = useRef(onMoveEnd);
+  const onMenuRef = useRef(onMenu);
+  const menuPopup = useRef<maplibregl.Popup | null>(null);
   placingRef.current = placing;
   onSelectRef.current = onSelect;
   onPickRef.current = onPick;
   onReadyRef.current = onReady;
   onMoveEndRef.current = onMoveEnd;
+  onMenuRef.current = onMenu;
   colectivosFiltroRef.current = colectivosFiltro;
 
   /* --- Crear el mapa una sola vez --- */
@@ -230,19 +238,99 @@ export default function MapView({
       onMoveEndRef.current?.({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
     });
 
-    // Click en zona vacia: deselecciona o coloca pin.
+    /** Abre el menú contextual en un punto, sobre el feature clickeable que haya ahí. */
+    function abrirMenu(point: maplibregl.Point, lngLat: maplibregl.LngLat) {
+      const capas = CLICKABLE.map((k) => [k, clickLayerId(k)] as const).filter(
+        (x): x is readonly [LayerKey, string] => !!x[1] && !!map.getLayer(x[1]),
+      );
+      const hit = capas.length
+        ? map.queryRenderedFeatures(point, { layers: capas.map((c) => c[1]) })[0]
+        : undefined;
+      const key = hit && capas.find((c) => c[1] === hit.layer.id)?.[0];
+      const sel = hit && key ? buildSeleccion(key, hit.properties ?? {}, lngLat.lng, lngLat.lat) : null;
+      // Un feature puntual se ubica en su propia posición, no donde cayó el click
+      const at: [number, number] =
+        sel && hit?.geometry.type === "Point"
+          ? (hit.geometry.coordinates as [number, number])
+          : [lngLat.lng, lngLat.lat];
+      if (sel) {
+        sel.lng = at[0];
+        sel.lat = at[1];
+      }
+
+      const el = document.createElement("div");
+      el.setAttribute("role", "menu");
+      if (sel) {
+        const t = document.createElement("div");
+        t.className = "ctx-menu-title";
+        t.textContent = sel.title;
+        el.append(t);
+      }
+      const items: [AccionMenu, string, string, string][] = [
+        ["desde", "Desde aquí", "A", "#34d399"],
+        ["hasta", "Hasta aquí", "B", "#fb7185"],
+        ["info", "Más información", "i", "#8b91a3"],
+      ];
+      for (const [accion, label, letra, color] of items) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "ctx-menu-item";
+        b.setAttribute("role", "menuitem");
+        const dot = document.createElement("span");
+        dot.className = "ctx-menu-dot";
+        dot.style.background = color;
+        dot.textContent = letra;
+        b.append(dot, label);
+        b.addEventListener("click", () => {
+          menuPopup.current?.remove();
+          onMenuRef.current?.(accion, { lng: at[0], lat: at[1], sel });
+        });
+        el.append(b);
+      }
+      menuPopup.current?.remove();
+      menuPopup.current = new maplibregl.Popup({
+        closeButton: false,
+        className: "ctx-popup",
+        offset: 10,
+        maxWidth: "260px",
+      })
+        .setLngLat(at)
+        .setDOMContent(el)
+        .addTo(map);
+      (el.querySelector("button") as HTMLButtonElement | null)?.focus({ preventScroll: true });
+    }
+
+    // Click (o click derecho): menú contextual; en modo "colocar pin" marca el punto.
     map.on("click", (e) => {
       if (placingRef.current) {
         onPickRef.current(e.lngLat.lng, e.lngLat.lat);
         return;
       }
-      const hits = map.queryRenderedFeatures(e.point, {
-        layers: POINT_LAYERS.filter((id) =>
-          map.getLayer(id),
-        ),
-      });
-      if (hits.length === 0) onSelectRef.current(null);
+      onSelectRef.current(null);
+      if (onMenuRef.current) abrirMenu(e.point, e.lngLat);
     });
+    map.on("contextmenu", (e) => {
+      e.preventDefault();
+      if (!placingRef.current && onMenuRef.current) abrirMenu(e.point, e.lngLat);
+    });
+
+    // Long-press en pantallas táctiles (el navegador no dispara contextmenu en todos)
+    let pressTimer: ReturnType<typeof setTimeout> | null = null;
+    const cancelarPress = () => {
+      if (pressTimer) clearTimeout(pressTimer);
+      pressTimer = null;
+    };
+    map.on("touchstart", (e) => {
+      cancelarPress();
+      if (e.originalEvent.touches.length !== 1) return;
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        if (!placingRef.current && onMenuRef.current) abrirMenu(e.point, e.lngLat);
+      }, 550);
+    });
+    map.on("touchmove", cancelarPress);
+    map.on("touchend", cancelarPress);
+    map.on("movestart", cancelarPress);
 
     const timersAlMontar = timers.current;
     return () => {
@@ -490,14 +578,6 @@ export default function MapView({
       });
       map.on("mouseleave", interactiveLayer, () => {
         map.getCanvas().style.cursor = "";
-      });
-      map.on("click", interactiveLayer, (e) => {
-        if (placingRef.current) return;
-        const f = e.features?.[0];
-        if (!f) return;
-        onSelectRef.current(
-          buildSeleccion(key, f.properties ?? {}, e.lngLat.lng, e.lngLat.lat),
-        );
       });
     }
 

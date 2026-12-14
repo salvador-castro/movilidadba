@@ -70,11 +70,37 @@ async function sugerirDirecciones(texto: string): Promise<SugerenciaApi[]> {
 // Clases de EPOK que no son un destino (hay un punto WiFi por cada estación)
 const CLASES_EXCLUIDAS = /^puntos_wifi\|/;
 
+const normal = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * EPOK's ranking puts partial matches ("Plaza Primero de Mayo", "Plaza 25 de
+ * Mayo") before the exact name ("Plaza de Mayo"): reorder by how well the name
+ * matches what was typed (exact, starts with, contains), keeping EPOK's order
+ * within each group.
+ */
+function porParecido(ls: LugarEpok[], texto: string): LugarEpok[] {
+  const q = normal(texto);
+  const grado = (l: LugarEpok) => {
+    const n = normal(l.nombre);
+    return n === q ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : 3;
+  };
+  return ls
+    .map((l, i) => ({ l, i, g: grado(l) }))
+    .sort((a, b) => a.g - b.g || a.i - b.i)
+    .map((x) => x.l);
+}
+
 /** Sin duplicados (mismo nombre y clase) ni clases que no sirven como destino; hasta 5. */
-function lugaresUtiles(ls: LugarEpok[]): SugerenciaApi[] {
+function lugaresUtiles(ls: LugarEpok[], texto: string): SugerenciaApi[] {
   const vistos = new Set<string>();
   const out: SugerenciaApi[] = [];
-  for (const l of ls) {
+  for (const l of porParecido(ls, texto)) {
     if (CLASES_EXCLUIDAS.test(l.id)) continue;
     const s = sugerenciaLugar(l);
     const k = `${s.display.toLowerCase()}|${s.desc}`;
@@ -164,6 +190,20 @@ async function normalizadorGeocodificar(
   };
 }
 
+/**
+ * Not an address ("Plaza de Mayo", a link built by hand): the EPOK place whose
+ * name best matches, if it is in CABA and matches at least partially.
+ */
+async function lugarPorNombre(texto: string): Promise<{ label: string; lat: number; lng: number } | null> {
+  const q = normal(texto);
+  const [mejor] = porParecido(await buscarLugares(texto, 10, 2500), texto).filter(
+    (l) => !CLASES_EXCLUIDAS.test(l.id) && normal(l.nombre).includes(q),
+  );
+  if (!mejor) return null;
+  const hit = await resolverLugar(mejor.id);
+  return hit && estaEnCaba(hit.lng, hit.lat) ? { label: prolijo(hit.label), lat: hit.lat, lng: hit.lng } : null;
+}
+
 const geocodeCache = new Map<string, { label: string; lat: number; lng: number } | null>();
 
 /**
@@ -204,7 +244,7 @@ export async function GET(request: NextRequest) {
       const [dirs, lugares] = await Promise.all([
         sugerirDirecciones(sugerencias).catch(() => [] as SugerenciaApi[]),
         buscarLugares(sugerencias, 10, 2500)
-          .then(lugaresUtiles)
+          .then((ls) => lugaresUtiles(ls, sugerencias))
           .catch(() => [] as SugerenciaApi[]),
       ]);
       // Con número o "y" se busca una dirección o esquina: van primero
@@ -241,7 +281,8 @@ export async function GET(request: NextRequest) {
       if (hit === undefined) {
         hit =
           (await wsGeocodificar(direccion).catch(() => null)) ??
-          (await normalizadorGeocodificar(direccion).catch(() => null));
+          (await normalizadorGeocodificar(direccion).catch(() => null)) ??
+          (await lugarPorNombre(direccion).catch(() => null));
         if (hit) geocodeCache.set(key, hit);
       }
       if (!hit) {

@@ -10,6 +10,11 @@ Headways come from the first-stop departures of every trip on one weekday, one
 Saturday and one Sunday of the feed: for each kind of day, the date with the most
 active services (so holidays are not picked), nearest the middle of the feed.
 
+Stop names where the GTFS lost a letter to "?" ("ESPA?A AV.") are repaired
+against the USIG street index (callejero): each word with "?" is matched treating
+"?" as Ñ/Á/É/Í/Ó/Ú/Ü, and replaced when exactly one street word fits; otherwise a
+small dictionary of common names decides. A "?" after a digit is an ordinal (°).
+
 Usage:
   curl -o feed.zip "https://apitransporte.buenosaires.gob.ar/colectivos/feed-gtfs?client_id=...&client_secret=..."
   python3 scripts/build-colectivos.py feed.zip
@@ -22,6 +27,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import zipfile
 from collections import Counter, defaultdict
@@ -84,6 +90,55 @@ def fix_text(s):
         except (UnicodeEncodeError, UnicodeDecodeError):
             pass
     return s
+
+
+CALLEJERO = "https://servicios.usig.buenosaires.gob.ar/callejero?full=1"
+LETRAS = "ÑÁÉÍÓÚÜ"
+# Fallback when the street index has no single match
+COMUNES = {
+    "PE?A": "PEÑA", "NU?EZ": "NUÑEZ", "CERVI?O": "CERVIÑO", "MU?IZ": "MUÑIZ", "ACU?A": "ACUÑA",
+    "IBA?EZ": "IBAÑEZ", "ESPA?A": "ESPAÑA", "CASTA?ARES": "CASTAÑARES", "PE?ALOZA": "PEÑALOZA",
+    "ALBARI?O": "ALBARIÑO", "MU?OZ": "MUÑOZ", "ORDO?EZ": "ORDOÑEZ", "YA?EZ": "YAÑEZ",
+    "CA?UELAS": "CAÑUELAS", "CA?ADA": "CAÑADA",
+    "PI?ERO": "PIÑERO", "LOGRO?O": "LOGROÑO", "SE?OR": "SEÑOR", "NI?OS": "NIÑOS",
+    "MONTA?ESES": "MONTAÑESES", "CA?ITAS": "CAÑITAS", "PABELL?N": "PABELLÓN",
+}
+
+
+def palabras_callejero():
+    """Words of every street name in the USIG street index (served as Latin-1)."""
+    raw = subprocess.run(["curl", "-fsSL", "-m", "120", CALLEJERO], check=True, capture_output=True).stdout
+    calles = json.loads(raw.decode("latin-1"))
+    return {w for c in calles for w in re.findall(r"[A-ZÑÁÉÍÓÚÜ]+", c[1].upper())}
+
+
+class Signos:
+    """Repairs words with "?" using the street index, then COMUNES."""
+
+    def __init__(self):
+        self.vocab = palabras_callejero()
+        self.arreglados, self.pendientes = set(), set()
+        self.cache = {}
+
+    def palabra(self, w):
+        if w not in self.cache:
+            patron = re.compile("^" + re.escape(w).replace(r"\?", f"[{LETRAS}]") + "$")
+            hits = {v for v in self.vocab if patron.match(v)}
+            self.cache[w] = hits.pop() if len(hits) == 1 else COMUNES.get(w)
+        return self.cache[w]
+
+    def __call__(self, nombre):
+        if "?" not in nombre:
+            return nombre
+
+        def sub(m):
+            return self.palabra(m.group()) or m.group()
+
+        # "HUMBERTO 1?" / "1? DE AGOSTO": an ordinal after a digit, as in the street index
+        out = re.sub(r"(?<=\d)\?", "°", nombre)
+        out = re.sub(r"[A-Z?]*\?[A-Z?]*", sub, out)
+        (self.pendientes if "?" in out else self.arreglados).add(nombre)
+        return out
 
 
 def in_caba(p):
@@ -184,6 +239,7 @@ def main(feed):
             salidas[key][tipo].append(t)
 
     stops = {s["stop_id"]: s for s in rows(z, "stops.txt")}
+    signos = Signos()
 
     out = []
     for trip_id, key in trip_of.items():
@@ -209,7 +265,7 @@ def main(feed):
             else:
                 idx = min(window, key=lambda i: meters(p, coords[i]))
             cursor = idx
-            paradas.append([round(p[0], 5), round(p[1], 5), fix_text(s["stop_name"]), idx])
+            paradas.append([round(p[0], 5), round(p[1], 5), signos(fix_text(s["stop_name"])), idx])
         if len(paradas) < 2:
             continue
         r = routes[key[0]]
@@ -227,6 +283,7 @@ def main(feed):
             "paradas": paradas,
         })
 
+    print(f"nombres con '?': {len(signos.arreglados)} arreglados, {len(signos.pendientes)} pendientes: {sorted(signos.pendientes)}", file=sys.stderr)
     out.sort(key=lambda r: (int(r["linea"]) if r["linea"].isdigit() else 9999, r["id"]))
     with open(OUT, "w") as f:
         json.dump({"recorridos": out}, f, ensure_ascii=False, separators=(",", ":"))

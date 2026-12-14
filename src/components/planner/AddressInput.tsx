@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Endpoint, LngLat } from "@/lib/planner";
 import type { Favorito } from "@/lib/types";
+import { IconDireccion, IconEsquina, IconLugar } from "./icons";
 
-export type TipoSugerencia = "direccion" | "esquina" | "lugar" | "ubicacion" | "favorito";
+export type TipoSugerencia = "direccion" | "esquina" | "calle" | "lugar" | "ubicacion" | "favorito";
 
 export interface Sugerencia {
   label: string;
@@ -13,6 +14,8 @@ export interface Sugerencia {
   tipo?: TipoSugerencia;
   /** Ya resuelta (favoritos): no hace falta geocodificar */
   coords?: LngLat;
+  /** Lugar de EPOK: se resuelve con /api/geocoder?lugar= */
+  lugarId?: string;
 }
 
 async function fetchSugs(text: string): Promise<Sugerencia[]> {
@@ -25,9 +28,13 @@ async function fetchSugs(text: string): Promise<Sugerencia[]> {
   }
 }
 
-export async function geocodeAddr(addr: string): Promise<LngLat | null> {
+export async function geocodeAddr(addr: string, lugarId?: string): Promise<LngLat | null> {
   try {
-    const res = await fetch(`/api/geocoder?direccion=${encodeURIComponent(addr)}`);
+    const res = await fetch(
+      lugarId
+        ? `/api/geocoder?lugar=${encodeURIComponent(lugarId)}`
+        : `/api/geocoder?direccion=${encodeURIComponent(addr)}`,
+    );
     const data = (await res.json()) as { lat?: number; lng?: number };
     if (!res.ok || typeof data.lat !== "number" || typeof data.lng !== "number") return null;
     return { lat: data.lat, lng: data.lng };
@@ -110,9 +117,13 @@ export function teclaSugerencias(
   return true;
 }
 
-const TIPO_ICONO: Partial<Record<TipoSugerencia, string>> = {
+const TIPO_ICONO: Record<TipoSugerencia, React.ReactNode> = {
   ubicacion: "📍",
   favorito: "⭐",
+  direccion: <IconDireccion className="h-4 w-4" />,
+  calle: <IconDireccion className="h-4 w-4" />,
+  esquina: <IconEsquina className="h-4 w-4" />,
+  lugar: <IconLugar className="h-4 w-4" />,
 };
 
 export function SugDropdown({
@@ -143,8 +154,8 @@ export function SugDropdown({
             }`}
           >
             <span className="flex items-center gap-2">
-              {s.tipo && TIPO_ICONO[s.tipo] && (
-                <span aria-hidden="true" className="w-4 shrink-0 text-center text-sm">
+              {s.tipo && (
+                <span aria-hidden="true" className="flex w-4 shrink-0 justify-center text-sm text-muted">
                   {TIPO_ICONO[s.tipo]}
                 </span>
               )}
@@ -233,14 +244,15 @@ export default function AddressInput({
 }: Props) {
   const sug = useSugerencias();
   const [geocoding, setGeocoding] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   // Una respuesta vieja del geocoder no pisa una búsqueda nueva
   const seq = useRef(0);
 
-  async function geocodear(text: string) {
+  async function geocodear(text: string, lugarId?: string) {
     const id = ++seq.current;
     setGeocoding(true);
     onError(null);
-    const coords = await geocodeAddr(text);
+    const coords = await geocodeAddr(text, lugarId);
     if (id !== seq.current) return;
     setGeocoding(false);
     if (coords) {
@@ -280,8 +292,15 @@ export default function AddressInput({
       onResolved?.(s.coords);
       return;
     }
+    if (s.tipo === "calle") {
+      // Sin altura no se puede ubicar: se completa el nombre y se sigue tipeando
+      const text = `${s.display} `;
+      onChange({ text, coords: null });
+      inputRef.current?.focus();
+      return;
+    }
     onChange({ text: s.label, coords: null });
-    geocodear(s.label);
+    geocodear(s.label, s.lugarId);
   }
 
   const lista = value.coords ? [] : [...accesosRapidos(value.text, favoritos), ...sug.items];
@@ -305,6 +324,7 @@ export default function AddressInput({
           {marker}
         </span>
         <input
+          ref={inputRef}
           value={value.text}
           onChange={(e) => {
             seq.current++;

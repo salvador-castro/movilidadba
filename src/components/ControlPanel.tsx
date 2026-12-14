@@ -15,7 +15,7 @@ interface Props {
   onColectivosFiltro: (v: string) => void;
   userEmail: string | null;
   favoritos: Favorito[];
-  onSearch: (direccion: string) => Promise<{ ok: boolean; message?: string }>;
+  onSearch: (direccion: string, lugarId?: string) => Promise<{ ok: boolean; message?: string }>;
   onFlyTo: (lng: number, lat: number, zoom?: number) => void;
   onDeleteFav: (id: string) => Promise<boolean>;
   onStartPlacing: () => void;
@@ -93,11 +93,16 @@ export default function ControlPanel({
   }
 
   async function seleccionarSugSearch(s: Sugerencia) {
-    setBusqueda(s.label);
     sugSearch.close();
+    if (s.tipo === "calle") {
+      // Sin altura no se puede ubicar: se completa y se sigue tipeando
+      setBusqueda(`${s.display} `);
+      return;
+    }
+    setBusqueda(s.label);
     setBuscando(true);
     setMsg(null);
-    const r = await onSearch(s.label);
+    const r = await onSearch(s.label, s.lugarId);
     setBuscando(false);
     if (!r.ok) setMsg(r.message ?? "No se encontró la dirección.");
   }

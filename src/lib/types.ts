@@ -41,3 +41,17 @@ export interface GeocodeResult {
   lng: number;
   lat: number;
 }
+
+/** Ficha de un punto (/api/info): datos útiles de USIG y transporte cercano. */
+export interface InfoPunto {
+  direccion: string | null;
+  barrio: string | null;
+  comuna: string | null;
+  codigoPostal: string | null;
+  cpa: string | null;
+  colectivos: string[];
+  subte: string[];
+  tren: string[];
+  /** Alguna fuente falló: la ficha está incompleta */
+  parcial: boolean;
+}

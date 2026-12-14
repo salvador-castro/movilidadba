@@ -11,6 +11,7 @@
  */
 import fs from "fs";
 import path from "path";
+import feriadosData from "../../data/feriados.json";
 
 /** Mismas franjas que scripts/franjas.py */
 export type Franja = "pico" | "valle" | "noche" | "finde";
@@ -22,18 +23,30 @@ export const esFranja = (v: unknown): v is Franja => FRANJAS.includes(v as Franj
 
 const reloj = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Argentina/Buenos_Aires",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
   weekday: "short",
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
 });
 
-/** Franja de un instante en Buenos Aires. Los feriados cuentan como día hábil. */
+/**
+ * Feriados nacionales y días no laborables ("puente") de data/feriados.json
+ * (scripts/build-feriados.py): el transporte corre con horario de domingo.
+ */
+const FERIADOS = new Set(feriadosData.feriados.map((f) => f.fecha));
+
+export const esFeriado = (fecha: string): boolean => FERIADOS.has(fecha);
+
+/** Franja de un instante en Buenos Aires. Los feriados cuentan como domingo. */
 export function franjaDe(now: Date = new Date()): Franja {
   const parts = Object.fromEntries(reloj.formatToParts(now).map((p) => [p.type, p.value]));
   const min = Number(parts.hour) * 60 + Number(parts.minute);
   if (min >= 22 * 60 || min < 6 * 60) return "noche";
-  if (parts.weekday === "Sat" || parts.weekday === "Sun") return "finde";
+  const fecha = `${parts.year}-${parts.month}-${parts.day}`;
+  if (parts.weekday === "Sat" || parts.weekday === "Sun" || esFeriado(fecha)) return "finde";
   if ((min >= 7 * 60 && min < 10 * 60) || (min >= 17 * 60 && min < 20 * 60)) return "pico";
   return "valle";
 }

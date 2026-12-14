@@ -3,7 +3,9 @@
  * recorrido es un ramal en un sentido, con su traza y sus paradas en orden.
  */
 import {
+  caminarTodoMin,
   footRoute,
+  MAX_ACCESO_KM,
   haversineKm,
   lineFeature,
   pathKm,
@@ -68,12 +70,16 @@ function projectStop(r: Recorrido, i: number) {
 /** Headway shown as approximate ("cada ~X min") unless it comes from a current official timetable */
 export const cadaAprox = (p: Plan): boolean => !p.r.frecuenciaOficial;
 
-/** Fastest boarding/alighting pair on a route-direction, if both ends are walkable. */
+/**
+ * Fastest boarding/alighting pair on a route-direction, if both ends are walkable
+ * (at most MAX_ACCESO_KM) and riding beats walking the whole way.
+ */
 export function bestOn(r: Recorrido, origin: LngLat, dest: LngLat, cfg: RecorridoCfg): Plan | null {
+  const radio = Math.min(cfg.radiusKm, MAX_ACCESO_KM);
   const near = (p: LngLat) =>
     r.paradas
       .map((s, i) => ({ i, km: haversineKm(p, [s[0], s[1]]) }))
-      .filter((x) => x.km <= cfg.radiusKm);
+      .filter((x) => x.km <= radio);
   const boards = near(origin);
   if (!boards.length) return null;
   const alights = near(dest);
@@ -94,7 +100,7 @@ export function bestOn(r: Recorrido, origin: LngLat, dest: LngLat, cfg: Recorrid
       }
     }
   }
-  return best;
+  return best && best.total <= caminarTodoMin(origin, dest) ? best : null;
 }
 
 /** Best plan per line across all its ramales and directions, fastest first. */

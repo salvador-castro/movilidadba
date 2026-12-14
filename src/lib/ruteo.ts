@@ -28,6 +28,12 @@ export function walkMinEstimate(km: number): number {
   return Math.max(1, Math.round(km * 1.25 * 12));
 }
 
+/** Longest walk (straight line) we accept to reach or leave a station or stop */
+export const MAX_ACCESO_KM = 1.5;
+
+/** Estimated minutes to walk the whole trip: a transit option slower than this is pointless */
+export const caminarTodoMin = (origin: LngLat, dest: LngLat): number => walkMinEstimate(haversineKm(origin, dest));
+
 const jsonCache = new Map<string, unknown>();
 export function loadJson<T>(file: string): T {
   let data = jsonCache.get(file);

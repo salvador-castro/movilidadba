@@ -172,3 +172,52 @@ body {
   background: rgba(10, 14, 20, 0.85);
   border-left: 3px solid var(--stop-color);
 }
+
+/* --- Menú contextual del mapa (Desde aquí / Hasta aquí / Más información) --- */
+.ctx-popup .maplibregl-popup-content {
+  padding: 6px !important;
+  min-width: 190px;
+}
+.ctx-menu-title {
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink);
+  border-bottom: 1px solid var(--color-line);
+  margin-bottom: 4px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctx-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+.ctx-menu-item:hover,
+.ctx-menu-item:focus-visible {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  outline: none;
+}
+.ctx-menu-dot {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #000;
+}

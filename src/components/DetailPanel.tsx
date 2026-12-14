@@ -7,11 +7,11 @@ interface Props {
   canSave: boolean;
   onClose: () => void;
   onSave: (lng: number, lat: number, label: string) => void;
+  /** Usa el punto como origen o destino del planificador. */
+  onRuta: (accion: "desde" | "hasta") => void;
 }
 
-export default function DetailPanel({ sel, canSave, onClose, onSave }: Props) {
-  const directions = `https://www.google.com/maps/dir/?api=1&destination=${sel.lat},${sel.lng}`;
-
+export default function DetailPanel({ sel, canSave, onClose, onSave, onRuta }: Props) {
   return (
     <div className="glass animate-fade-up pointer-events-auto absolute bottom-5 left-1/2 z-20 w-[min(92vw,380px)] -translate-x-1/2 rounded-2xl p-4 shadow-2xl md:left-[392px] md:translate-x-0">
       <div
@@ -53,14 +53,20 @@ export default function DetailPanel({ sel, canSave, onClose, onSave }: Props) {
       )}
 
       <div className="mt-3 flex gap-2 pl-2">
-        <a
-          href={directions}
-          target="_blank"
-          rel="noopener noreferrer"
+        <button
+          type="button"
+          onClick={() => onRuta("desde")}
+          className="flex-1 rounded-xl border border-line bg-panel-soft py-2 text-center text-sm font-semibold text-ink transition hover:border-accent/40"
+        >
+          Desde aquí
+        </button>
+        <button
+          type="button"
+          onClick={() => onRuta("hasta")}
           className="flex-1 rounded-xl bg-accent/15 py-2 text-center text-sm font-semibold text-accent transition hover:bg-accent/25"
         >
-          Cómo llegar
-        </a>
+          Hasta aquí
+        </button>
         {canSave && sel.kind !== "favorito" && (
           <button
             onClick={() => onSave(sel.lng, sel.lat, sel.title)}

@@ -8,6 +8,7 @@ import { defaultVisibility } from "@/lib/layers";
 import type { Favorito, LayerKey, SeleccionMapa } from "@/lib/types";
 import {
   ENDPOINT_VACIO,
+  mismoPunto,
   type Endpoint,
   type Modo,
   type RouteGeometry,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/planner";
 import { armarQuery, escribirUrl, leerUrl, type Vista } from "@/lib/urlState";
 import ControlPanel from "@/components/ControlPanel";
+import type { AccionMenu } from "@/components/MapView";
 import { geocodeAddr } from "@/components/planner/AddressInput";
 import RoutePlanner from "@/components/planner/RoutePlanner";
 import DetailPanel from "@/components/DetailPanel";
@@ -32,6 +34,21 @@ const MapView = dynamic(() => import("@/components/MapView"), {
     </div>
   ),
 });
+
+/** Selecciones cuyo título sirve como nombre de origen o destino. */
+const NOMBRE_UTIL = new Set<SeleccionMapa["kind"]>(["subte", "premetro", "trenes", "ecobici", "favorito"]);
+
+/** Dirección legible de un punto (geocodificación inversa). */
+async function direccionDe(lng: number, lat: number): Promise<string> {
+  const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  try {
+    const res = await fetch(`/api/geocoder?lat=${lat}&lng=${lng}`);
+    const data = (await res.json()) as { label?: string };
+    return res.ok && data.label && data.label !== "Ubicacion sin direccion" ? data.label : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 interface PendingFav {
   lng: number;
@@ -134,6 +151,49 @@ export default function Home() {
     restaurar(u.origen, setOrigen);
     restaurar(u.destino, setDestino);
   }, []);
+
+  /* --- Menú contextual del mapa y "Desde/Hasta aquí" --- */
+  const usarPunto = useCallback(
+    (accion: "desde" | "hasta", lng: number, lat: number, sel: SeleccionMapa | null) => {
+      const set = accion === "desde" ? setOrigen : setDestino;
+      const coords = { lng, lat };
+      // Estaciones y favoritos tienen un nombre útil; el resto, la dirección más cercana
+      const nombre = sel && NOMBRE_UTIL.has(sel.kind) ? sel.title : null;
+      set({ text: nombre ?? "Buscando dirección…", coords });
+      if (nombre) return;
+      direccionDe(lng, lat).then((label) =>
+        set((prev) => (mismoPunto(prev.coords, coords) ? { ...prev, text: label } : prev)),
+      );
+    },
+    [],
+  );
+
+  const handleMenu = useCallback(
+    (accion: AccionMenu, p: { lng: number; lat: number; sel: SeleccionMapa | null }) => {
+      if (accion !== "info") {
+        usarPunto(accion, p.lng, p.lat, p.sel);
+        return;
+      }
+      if (p.sel) {
+        setSel(p.sel);
+        return;
+      }
+      const punto: SeleccionMapa = {
+        kind: "punto",
+        title: "Buscando dirección…",
+        subtitle: `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`,
+        lng: p.lng,
+        lat: p.lat,
+        color: "#00d4ff",
+        rows: [],
+      };
+      setSel(punto);
+      direccionDe(p.lng, p.lat).then((label) =>
+        setSel((prev) => (prev === punto ? { ...punto, title: label } : prev)),
+      );
+    },
+    [usarPunto],
+  );
 
   const copiarLink = useCallback(async (): Promise<boolean> => {
     escribirAhora();
@@ -250,6 +310,7 @@ export default function Home() {
         onPick={handlePick}
         onReady={restaurarDesdeUrl}
         onMoveEnd={handleMoveEnd}
+        onMenu={handleMenu}
       />
 
       <div className="pointer-events-none absolute inset-0">
@@ -311,6 +372,10 @@ export default function Home() {
             onSave={(lng, lat, label) =>
               setPendingFav({ lng, lat, sugerido: label })
             }
+            onRuta={(accion) => {
+              usarPunto(accion, sel.lng, sel.lat, sel);
+              setSel(null);
+            }}
           />
         )}
       </div>

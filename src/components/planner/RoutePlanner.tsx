@@ -34,6 +34,8 @@ interface Props {
   onRouteGeo: (geo: RouteGeometry | null) => void;
   onSetRouteColor: (color: string) => void;
   onSetTransitGeo: (geo: TransitGeo | null) => void;
+  /** Copia el link del viaje; false si el navegador no lo permitió. */
+  onCopiarLink?: () => Promise<boolean>;
 }
 
 type Fuente = "subte" | "tren" | "colectivo";
@@ -238,6 +240,7 @@ export default function RoutePlanner({
   onRouteGeo,
   onSetRouteColor,
   onSetTransitGeo,
+  onCopiarLink,
 }: Props) {
   const a = origen.coords;
   const b = destino.coords;
@@ -245,6 +248,13 @@ export default function RoutePlanner({
 
   const [estado, setEstado] = useState<Estado>(() => vacio(null));
   const [errorCampo, setErrorCampo] = useState<string | null>(null);
+  const [copiado, setCopiado] = useState<"ok" | "error" | null>(null);
+
+  useEffect(() => {
+    if (!copiado) return;
+    const t = setTimeout(() => setCopiado(null), 2500);
+    return () => clearTimeout(t);
+  }, [copiado]);
   // Opción de transporte elegida, atada al viaje: con otro viaje vuelve a la más rápida
   const [opcionSel, setOpcionSel] = useState<{ key: string; id: string } | null>(null);
   // Viaje vigente: las respuestas de viajes anteriores se descartan
@@ -541,13 +551,25 @@ export default function RoutePlanner({
             {modo === "transporte" ? contenidoTransporte() : contenidoCalle(modo)}
           </div>
 
-          <button
-            type="button"
-            onClick={borrar}
-            className="mt-1 rounded-xl border border-line py-1.5 text-xs font-medium text-muted transition hover:border-red-400/40 hover:text-red-400"
-          >
-            Borrar viaje
-          </button>
+          <div className="mt-1 flex gap-1.5">
+            {onCopiarLink && (
+              <button
+                type="button"
+                onClick={async () => setCopiado((await onCopiarLink()) ? "ok" : "error")}
+                aria-live="polite"
+                className="flex-1 rounded-xl border border-line py-1.5 text-xs font-medium text-muted transition hover:border-accent/50 hover:text-accent"
+              >
+                {copiado === "ok" ? "¡Link copiado!" : copiado === "error" ? "No se pudo copiar" : "Copiar link del viaje"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={borrar}
+              className="flex-1 rounded-xl border border-line py-1.5 text-xs font-medium text-muted transition hover:border-red-400/40 hover:text-red-400"
+            >
+              Borrar viaje
+            </button>
+          </div>
         </>
       ) : (
         <p className="text-xs text-muted">Ingresá origen y destino para ver cómo llegar.</p>

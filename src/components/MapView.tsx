@@ -25,6 +25,7 @@ const CLICKABLE: LayerKey[] = [
   "taxis",
   "trenes",
   "ciclovias",
+  "premetro",
 ];
 
 /** Orden de apilado: las capas de puntos quedan siempre arriba. */
@@ -32,6 +33,7 @@ const POINT_LAYERS = [
   "lyr-ciclovias",
   "lyr-trenes-est",
   "lyr-subte-est",
+  "lyr-premetro-est",
   "lyr-taxis",
   "lyr-ecobici",
   "lyr-colectivos",
@@ -216,7 +218,7 @@ export default function MapView({
         return;
       }
       const hits = map.queryRenderedFeatures(e.point, {
-        layers: POINT_LAYERS.concat("lyr-subte-est").filter((id) =>
+        layers: POINT_LAYERS.filter((id) =>
           map.getLayer(id),
         ),
       });
@@ -776,6 +778,7 @@ function clickLayerId(key: LayerKey): string | null {
     ecobici: "lyr-ecobici",
     colectivos: "lyr-colectivos",
     ciclovias: "lyr-ciclovias",
+    premetro: "lyr-premetro-est",
   };
   return CLICKABLE.includes(key) ? (map[key] ?? null) : null;
 }
@@ -818,6 +821,16 @@ function buildSeleccion(
         lng,
         lat,
         color: SUBTE_COLORS[str(p, "linea")] ?? "#00aeef",
+        rows: [],
+      };
+    case "premetro":
+      return {
+        kind: "premetro",
+        title: str(p, "estacion") || "Estacion de premetro",
+        subtitle: "Premetro",
+        lng,
+        lat,
+        color: PREMETRO_COLOR,
         rows: [],
       };
     case "ecobici": {

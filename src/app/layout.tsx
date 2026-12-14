@@ -22,7 +22,7 @@ export const viewport: Viewport = {
   themeColor: "#090a0f",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
+  // Sin maximumScale: bloquear el zoom impide ampliar en mobile (accesibilidad)
 };
 
 export default function RootLayout({

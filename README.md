@@ -23,9 +23,12 @@ proxy para no exponer credenciales al navegador.
 
 - **API Unificada de Transporte del GCBA** — datos en vivo de EcoBici,
   colectivos y estado del subte. Requiere `client_id` + `client_secret`.
-- **Geocodificador USIG** del GCBA — búsqueda de direcciones.
-- **GeoJSON de BA Data** (en `public/datasets/`) — red de subte, trenes,
-  ciclovías, premetro y paradas de taxi.
+- **Geocodificador USIG** del GCBA — búsqueda de direcciones y ruteo en bici.
+- **OSRM de FOSSGIS** (`routing.openstreetmap.de`) — rutas a pie, en bici
+  (fallback) y tramos de caminata del transporte público.
+- **Datasets estáticos** (en `public/datasets/`) — subte, premetro, trenes,
+  ciclovías y paradas de taxi (BA Data y OpenStreetMap), y recorridos de
+  colectivos generados desde el GTFS del GCBA.
 
 ## Puesta en marcha
 
@@ -37,7 +40,8 @@ npm install
 
 ### 2. Variables de entorno
 
-Copiá `.env.example` a `.env.local` y completá los valores:
+Copiá `.env.example` a `.env.local` y completá los valores (nunca los
+cargues en `.env.example`: el repo es público):
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=...
@@ -71,6 +75,24 @@ npm run dev
 
 Abrir http://localhost:3000
 
+### Chequeos
+
+```bash
+npm run lint       # ESLint
+npm run typecheck  # tsc --noEmit
+npm run build
+```
+
+El workflow de GitHub Actions (`.github/workflows/ci.yml`) corre los tres en
+cada push a `main` y en cada PR.
+
+### Regenerar datasets
+
+```bash
+TRANSPORTE_CLIENT_ID=... TRANSPORTE_CLIENT_SECRET=... python3 scripts/build-colectivos.py
+python3 scripts/build-trenes.py   # OSM vía Overpass: trenes y premetro
+```
+
 ## Deploy en Vercel
 
 1. Subí el repo a GitHub e importalo en Vercel.
@@ -85,23 +107,31 @@ Abrir http://localhost:3000
 src/
 ├── app/
 │   ├── api/
-│   │   ├── transporte/{ecobici,colectivos,subte}/  Proxies en vivo
-│   │   └── geocoder/                               Proxy del geocodificador
+│   │   ├── transporte/{ecobici,colectivos,subte,trenes}/  Proxies en vivo
+│   │   ├── geocoder/                       Proxy del geocodificador USIG
+│   │   └── ruta/                           Ruteo: a pie/bici (OSRM, USIG),
+│   │       └── {bici,estaciones,tren,colectivo}/   subte+premetro, tren, colectivo
 │   ├── auth/callback/      Callback de OAuth (Google)
 │   ├── login/              Ingreso / registro
 │   └── page.tsx            Home: mapa + paneles
 ├── components/             MapView, ControlPanel, DetailPanel, ...
-├── lib/                    Config de capas, tipos, geo, helper de la API
+├── lib/                    Capas, tipos, geo, helper de la API, ruteo y recorridos
 ├── utils/supabase/         Clientes de Supabase (browser / server / proxy)
 └── proxy.ts                Refresh de sesión (ex "middleware" en Next 16)
-public/datasets/            GeoJSON estáticos de BA Data
+public/datasets/            Datasets estáticos (también los lee el servidor)
+scripts/                    Generadores de datasets (colectivos, trenes)
+supabase/schema.sql         Tabla favoritos + RLS
 ```
 
 ## Notas técnicas
 
 - **Next.js 16**: el antiguo `middleware.ts` se llama `proxy.ts`.
 - El geocodificador USIG devuelve coordenadas **GKBA**; se convierten a WGS84
-  con `proj4` en [`src/lib/geo.ts`](src/lib/geo.ts).
+  con el servicio `convertir_coordenadas` de USIG
+  ([`src/app/api/geocoder/route.ts`](src/app/api/geocoder/route.ts)).
+- Las rutas `/api/ruta/*` leen datasets de `public/` con `fs`; están declarados
+  en `outputFileTracingIncludes` (`next.config.ts`) para que viajen en el
+  bundle de cada función en Vercel.
 - La API del GCBA tiene un proxy con fallos intermitentes: el helper
   [`src/lib/transporte.ts`](src/lib/transporte.ts) reintenta automáticamente.
 - **Taxis**: no existe un feed de taxis en tiempo real en CABA; se muestran las

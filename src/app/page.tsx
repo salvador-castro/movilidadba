@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/utils/supabase/client";
@@ -13,7 +13,9 @@ import {
   type RouteGeometry,
   type TransitGeo,
 } from "@/lib/planner";
+import { armarQuery, escribirUrl, leerUrl, type Vista } from "@/lib/urlState";
 import ControlPanel from "@/components/ControlPanel";
+import { geocodeAddr } from "@/components/planner/AddressInput";
 import RoutePlanner from "@/components/planner/RoutePlanner";
 import DetailPanel from "@/components/DetailPanel";
 import SaveFavModal from "@/components/SaveFavModal";
@@ -71,6 +73,77 @@ export default function Home() {
         : null,
     [origen.coords, destino.coords],
   );
+
+  /* --- Estado en la URL --- */
+  // Hasta restaurar el link no se escribe la URL (se perderían sus parámetros)
+  const restauradoRef = useRef(false);
+  const vistaRef = useRef<Vista | null>(null);
+  const viajeRef = useRef({ origen, destino, modo });
+  const urlTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const escribirAhora = useCallback(() => {
+    if (urlTimer.current) clearTimeout(urlTimer.current);
+    if (!restauradoRef.current) return;
+    const v = viajeRef.current;
+    escribirUrl(armarQuery(v.origen, v.destino, v.modo, vistaRef.current));
+  }, []);
+
+  // Con debounce: mover el mapa o tipear no reescribe la URL a cada rato
+  const programarUrl = useCallback(() => {
+    if (urlTimer.current) clearTimeout(urlTimer.current);
+    urlTimer.current = setTimeout(escribirAhora, 400);
+  }, [escribirAhora]);
+
+  useEffect(() => {
+    viajeRef.current = { origen, destino, modo };
+    programarUrl();
+  }, [origen, destino, modo, programarUrl]);
+
+  useEffect(
+    () => () => {
+      if (urlTimer.current) clearTimeout(urlTimer.current);
+    },
+    [],
+  );
+
+  const handleMoveEnd = useCallback(
+    (v: Vista) => {
+      vistaRef.current = v;
+      programarUrl();
+    },
+    [programarUrl],
+  );
+
+  // Al cargar el mapa se restaura el viaje del link; con A y B el cálculo arranca solo
+  const restaurarDesdeUrl = useCallback(() => {
+    if (restauradoRef.current) return;
+    restauradoRef.current = true;
+    const u = leerUrl(window.location.search);
+    vistaRef.current = u.vista;
+    if (u.modo) setModo(u.modo);
+    const restaurar = (e: Endpoint | null, set: typeof setOrigen) => {
+      if (!e) return;
+      set(e);
+      // Link armado a mano, solo con texto: se geocodifica
+      if (!e.coords && e.text) {
+        geocodeAddr(e.text).then((coords) => {
+          if (coords) set((prev) => (prev.text === e.text && !prev.coords ? { text: e.text, coords } : prev));
+        });
+      }
+    };
+    restaurar(u.origen, setOrigen);
+    restaurar(u.destino, setDestino);
+  }, []);
+
+  const copiarLink = useCallback(async (): Promise<boolean> => {
+    escribirAhora();
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [escribirAhora]);
 
   /* --- Sesion + favoritos --- */
   const cargarFavoritos = useCallback(async () => {
@@ -175,6 +248,8 @@ export default function Home() {
         transitGeo={transitGeo}
         onSelect={setSel}
         onPick={handlePick}
+        onReady={restaurarDesdeUrl}
+        onMoveEnd={handleMoveEnd}
       />
 
       <div className="pointer-events-none absolute inset-0">
@@ -207,6 +282,7 @@ export default function Home() {
               onRouteGeo={setRouteGeo}
               onSetRouteColor={setRouteColor}
               onSetTransitGeo={setTransitGeo}
+              onCopiarLink={copiarLink}
             />
           }
         />

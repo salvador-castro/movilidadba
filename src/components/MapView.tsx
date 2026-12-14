@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { SUBTE_COLORS } from "@/lib/layers";
 import { CENTRO_CABA } from "@/lib/geo";
 import type { Favorito, LayerKey, LayerVisibility, SeleccionMapa } from "@/lib/types";
+import { leerUrl, type Vista } from "@/lib/urlState";
 
 // Turbopack rewrites import.meta.url, so MapLibre cannot find its worker next to
 // the bundle. Serve it from /public (copied by the copy-maplibre-worker script).
@@ -67,6 +68,10 @@ interface Props {
   transitGeo: TransitGeo;
   onSelect: (sel: SeleccionMapa | null) => void;
   onPick: (lng: number, lat: number) => void;
+  /** El mapa terminó de cargar (momento de restaurar el estado de la URL). */
+  onReady?: () => void;
+  /** Centro y zoom al terminar cada movimiento. */
+  onMoveEnd?: (v: Vista) => void;
 }
 
 export default function MapView({
@@ -83,6 +88,8 @@ export default function MapView({
   transitGeo,
   onSelect,
   onPick,
+  onReady,
+  onMoveEnd,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -101,20 +108,26 @@ export default function MapView({
   const placingRef = useRef(placing);
   const onSelectRef = useRef(onSelect);
   const onPickRef = useRef(onPick);
+  const onReadyRef = useRef(onReady);
+  const onMoveEndRef = useRef(onMoveEnd);
   placingRef.current = placing;
   onSelectRef.current = onSelect;
   onPickRef.current = onPick;
+  onReadyRef.current = onReady;
+  onMoveEndRef.current = onMoveEnd;
   colectivosFiltroRef.current = colectivosFiltro;
 
   /* --- Crear el mapa una sola vez --- */
   useEffect(() => {
     if (mapRef.current || !containerRef.current) return;
 
+    // Vista inicial desde un link compartido (?lat=&lng=&zoom=)
+    const vista = leerUrl(window.location.search).vista;
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: MAP_STYLE,
-      center: CENTRO_CABA,
-      zoom: 12,
+      center: vista ? [vista.lng, vista.lat] : CENTRO_CABA,
+      zoom: vista?.zoom ?? 12,
       attributionControl: false,
     });
     mapRef.current = map;
@@ -209,6 +222,12 @@ export default function MapView({
 
       syncLayers();
       syncMarkers();
+      onReadyRef.current?.();
+    });
+
+    map.on("moveend", () => {
+      const c = map.getCenter();
+      onMoveEndRef.current?.({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
     });
 
     // Click en zona vacia: deselecciona o coloca pin.

@@ -211,7 +211,8 @@ export async function GET(request: NextRequest) {
 
     const { stA, stB, legs } = best;
     const icon = "🚇";
-    const lineName = (line: string) => (line === "P" ? "Premetro" : `Línea ${line}`);
+    const lineName = (line: string) => (line === "P" ? "el Premetro" : `la Línea ${line}`);
+    const medioDe = (line: string) => (line === "P" ? "premetro" : "subte") as "premetro" | "subte";
     const colorOf = (line: string) => SUBTE_NET_COLORS[`Linea ${line}`] ?? "#00aeef";
     const onLine = (line: string) => stations.filter((st) => lineLabel(st) === line);
     const terminal = (leg: Leg): string | null => {
@@ -240,7 +241,12 @@ export async function GET(request: NextRequest) {
     const total = best.total - best.walkA - best.walkB + walkA + walkB;
 
     const steps: Paso[] = [
-      { icono: "🚶", texto: `Caminar ${walkA} min hasta la estación ${stationName(stA)}`, duracion: walkA },
+      {
+        icono: "🚶",
+        tipo: "caminar",
+        texto: `Caminá ${walkA} min hasta la estación ${stationName(stA)}`,
+        duracion: walkA,
+      },
     ];
     const features: RutaFeature[] = [walkFeature(walkIn?.coords ?? [origin, boardAt])];
     const stops: RutaFeature[] = [stopFeature(boardAt, "board", stationName(stA), colorOf(legs[0].line))];
@@ -254,9 +260,14 @@ export async function GET(request: NextRequest) {
           prev.to === leg.from || stationName(prev.to).toLowerCase() === stationName(leg.from).toLowerCase();
         steps.push({
           icono: "🔄",
+          tipo: "combinar",
+          medio: medioDe(leg.line),
+          parada: stationName(leg.from),
+          linea: leg.line,
+          color: colorOf(leg.line),
           texto: sameStation
-            ? `Combinar con ${lineName(leg.line)}`
-            : `Caminar a la estación ${stationName(leg.from)} y combinar con ${lineName(leg.line)}`,
+            ? `Combiná con ${lineName(leg.line)} en ${stationName(leg.from)}`
+            : `Caminá hasta la estación ${stationName(leg.from)} y combiná con ${lineName(leg.line)}`,
           duracion: cfg.transferMin,
         });
         if (!sameStation) {
@@ -275,21 +286,28 @@ export async function GET(request: NextRequest) {
       const dir = terminal(leg);
       steps.push({
         icono: icon,
-        texto: `Tomar ${lineName(leg.line)} en ${stationName(leg.from)}${dir ? ` dirección ${dir}` : ""}`,
+        tipo: "subir",
+        medio: medioDe(leg.line),
+        parada: stationName(leg.from),
+        texto: `Tomá ${lineName(leg.line)} en ${stationName(leg.from)}${dir ? `, dirección ${dir}` : ""}`,
         duracion: leg.min + cfg.waitMin,
         linea: leg.line,
         color: colorOf(leg.line),
       });
       steps.push({
         icono: "⬇️",
-        texto: `Bajarse en ${stationName(leg.to)}`,
+        tipo: "bajar",
+        medio: medioDe(leg.line),
+        parada: stationName(leg.to),
+        linea: leg.line,
+        texto: `Bajá en ${stationName(leg.to)}`,
         duracion: 0,
         color: colorOf(leg.line),
       });
       features.push(lineFeature(leg.coords, { lineColor: colorOf(leg.line) }));
     });
 
-    steps.push({ icono: "🚶", texto: `Caminar ${walkB} min hasta el destino`, duracion: walkB });
+    steps.push({ icono: "🚶", tipo: "caminar", texto: `Caminá ${walkB} min hasta el destino`, duracion: walkB });
     features.push(walkFeature(walkOut?.coords ?? [alightAt, dest]));
     stops.push(stopFeature(alightAt, "alight", stationName(stB), colorOf(lastLeg.line)));
 

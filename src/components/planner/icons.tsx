@@ -108,3 +108,127 @@ export const MODO_ICON: Record<Modo, (p: IconProps) => React.ReactElement> = {
   transporte: IconTransporte,
   auto: IconAuto,
 };
+
+/* --- Maniobras (paso a paso por calle) --- */
+
+export function IconRecto(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 20V5M6.5 10.5L12 5l5.5 5.5" />
+    </Svg>
+  );
+}
+
+export function IconDerecha(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M6 20v-7a4 4 0 014-4h8" />
+      <path d="M14 5l4 4-4 4" />
+    </Svg>
+  );
+}
+
+export function IconIzquierda(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M18 20v-7a4 4 0 00-4-4H6" />
+      <path d="M10 5L6 9l4 4" />
+    </Svg>
+  );
+}
+
+export function IconLeveDerecha(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M8 20v-6l8-8" />
+      <path d="M10 6h6v6" />
+    </Svg>
+  );
+}
+
+export function IconLeveIzquierda(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M16 20v-6L8 6" />
+      <path d="M14 6H8v6" />
+    </Svg>
+  );
+}
+
+export function IconVuelta(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M8 20V9a4 4 0 018 0v6" />
+      <path d="M12 11l4 4 4-4" />
+    </Svg>
+  );
+}
+
+export function IconRotonda(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="10" r="4" />
+      <path d="M12 14v7" />
+      <path d="M15 7l4-4M15 3h4v4" />
+    </Svg>
+  );
+}
+
+export function IconSalida(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="18" r="2.2" fill="currentColor" />
+      <path d="M12 15V5M8 9l4-4 4 4" />
+    </Svg>
+  );
+}
+
+export function IconLlegada(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M6 21V4" />
+      <path d="M6 4h11l-2 4 2 4H6" />
+    </Svg>
+  );
+}
+
+/* --- Medios de transporte --- */
+
+export function IconColectivo(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="4" y="3" width="16" height="15" rx="2.5" />
+      <path d="M4 11h16M8 18v3M16 18v3" />
+      <circle cx="8" cy="14.5" r=".7" fill="currentColor" />
+      <circle cx="16" cy="14.5" r=".7" fill="currentColor" />
+    </Svg>
+  );
+}
+
+export function IconSubte(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 16V8l4 5 4-5v8" />
+    </Svg>
+  );
+}
+
+export function IconTren(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="6" y="3" width="12" height="14" rx="3" />
+      <path d="M6 11h12M9 21l1.5-4M15 21l-1.5-4" />
+      <circle cx="9.5" cy="14" r=".7" fill="currentColor" />
+      <circle cx="14.5" cy="14" r=".7" fill="currentColor" />
+    </Svg>
+  );
+}
+
+export function IconCombinar(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M4 8h13l-3-3M20 16H7l3 3" />
+    </Svg>
+  );
+}

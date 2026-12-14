@@ -56,6 +56,8 @@ export interface WalkStep {
   maneuver: string;
   modifier?: string;
   bearing?: number;
+  /** Salida de la rotonda (OSRM) */
+  exit?: number;
   distance: number;
   duration: number;
 }
@@ -77,6 +79,9 @@ export interface PasoTransporte {
   duracion: number;
   linea?: string;
   color?: string;
+  tipo?: "caminar" | "subir" | "bajar" | "combinar";
+  medio?: "subte" | "premetro" | "tren" | "colectivo";
+  parada?: string;
 }
 
 export type TipoTransporte = "subte" | "tren" | "colectivo";

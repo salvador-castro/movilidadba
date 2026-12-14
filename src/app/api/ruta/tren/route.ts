@@ -34,16 +34,22 @@ export async function GET(request: NextRequest) {
       );
     }
     const color = best.r.color ?? "#2dd4bf";
-    return NextResponse.json(
-      await detalle(best, origin, dest, CFG, {
+    const subida = best.r.paradas[best.board][2];
+    const bajada = best.r.paradas[best.alight][2];
+    return NextResponse.json({
+      ...(await detalle(best, origin, dest, CFG, {
         icono: "🚆",
         color,
         lugar: "la estación",
-        subida: best.r.paradas[best.board][2],
-        bajada: best.r.paradas[best.alight][2],
-        tomar: `Tomar el ${best.r.linea} en ${best.r.paradas[best.board][2]} dirección ${best.r.destino}`,
-      }),
-    );
+        subida,
+        bajada,
+        tomar: `Tomar el ${best.r.linea} en ${subida} dirección ${best.r.destino}`,
+      })),
+      linea: best.r.linea,
+      color,
+      subida,
+      bajada,
+    });
   } catch (err) {
     console.error("/api/ruta/tren", err);
     return NextResponse.json(

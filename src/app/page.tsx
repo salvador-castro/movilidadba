@@ -6,7 +6,15 @@ import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/utils/supabase/client";
 import { defaultVisibility } from "@/lib/layers";
 import type { Favorito, LayerKey, SeleccionMapa } from "@/lib/types";
+import {
+  ENDPOINT_VACIO,
+  type Endpoint,
+  type Modo,
+  type RouteGeometry,
+  type TransitGeo,
+} from "@/lib/planner";
 import ControlPanel from "@/components/ControlPanel";
+import RoutePlanner from "@/components/planner/RoutePlanner";
 import DetailPanel from "@/components/DetailPanel";
 import SaveFavModal from "@/components/SaveFavModal";
 
@@ -47,25 +55,22 @@ export default function Home() {
     lat: number;
     zoom?: number;
   } | null>(null);
-  const [routeGeo, setRouteGeo] = useState<{
-    type: "LineString";
-    coordinates: [number, number][];
-  } | null>(null);
-  const [routePoints, setRoutePoints] = useState<{
-    a: { lng: number; lat: number } | null;
-    b: { lng: number; lat: number } | null;
-  } | null>(null);
+  const [routeGeo, setRouteGeo] = useState<RouteGeometry | null>(null);
   const [routeColor, setRouteColor] = useState("#00d4ff");
-  const [transitGeo, setTransitGeo] = useState<{
-    type: "FeatureCollection";
-    features: {
-      type: "Feature";
-      geometry:
-        | { type: "LineString"; coordinates: [number, number][] }
-        | { type: "Point"; coordinates: [number, number] };
-      properties: Record<string, unknown>;
-    }[];
-  } | null>(null);
+  const [transitGeo, setTransitGeo] = useState<TransitGeo | null>(null);
+
+  /* --- Viaje (Cómo llegar) --- */
+  const [origen, setOrigen] = useState<Endpoint>(ENDPOINT_VACIO);
+  const [destino, setDestino] = useState<Endpoint>(ENDPOINT_VACIO);
+  const [modo, setModo] = useState<Modo>("transporte");
+  // Misma identidad mientras no cambien las coordenadas: MapView reencuadra en cada cambio
+  const routePoints = useMemo(
+    () =>
+      origen.coords || destino.coords
+        ? { a: origen.coords, b: destino.coords }
+        : null,
+    [origen.coords, destino.coords],
+  );
 
   /* --- Sesion + favoritos --- */
   const cargarFavoritos = useCallback(async () => {
@@ -190,10 +195,20 @@ export default function Home() {
           onSignOut={signOut}
           searchResult={searchResult}
           onClearSearch={clearSearch}
-          onRouteGeo={setRouteGeo}
-          onSetRoutePoints={setRoutePoints}
-          onSetRouteColor={setRouteColor}
-          onSetTransitGeo={setTransitGeo}
+          planner={
+            <RoutePlanner
+              origen={origen}
+              destino={destino}
+              modo={modo}
+              onOrigen={setOrigen}
+              onDestino={setDestino}
+              onModo={setModo}
+              onFlyTo={flyTo}
+              onRouteGeo={setRouteGeo}
+              onSetRouteColor={setRouteColor}
+              onSetTransitGeo={setTransitGeo}
+            />
+          }
         />
 
         {/* Banner de modo "colocar pin" */}

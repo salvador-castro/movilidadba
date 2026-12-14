@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
             name: string;
             distance: number;
             duration: number;
-            maneuver: { type: string; modifier?: string; bearing_after?: number };
+            maneuver: { type: string; modifier?: string; bearing_after?: number; exit?: number };
           }>;
         }>;
       }>;
@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
       maneuver: s.maneuver.type,
       modifier: s.maneuver.modifier,
       bearing: s.maneuver.bearing_after,
+      exit: s.maneuver.exit,
       distance: Math.round(s.distance),
       duration: Math.round(s.duration),
     }));

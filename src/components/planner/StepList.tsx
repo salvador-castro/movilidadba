@@ -1,66 +1,182 @@
-import type { PasoTransporte, WalkStep } from "@/lib/planner";
+import { instrucciones, type Maniobra } from "@/lib/instrucciones";
+import { formatMinutos, type PasoTransporte, type WalkStep } from "@/lib/planner";
+import {
+  IconColectivo,
+  IconCombinar,
+  IconDerecha,
+  IconIzquierda,
+  IconLeveDerecha,
+  IconLeveIzquierda,
+  IconLlegada,
+  IconPie,
+  IconRecto,
+  IconRotonda,
+  IconSalida,
+  IconSubte,
+  IconTren,
+  IconVuelta,
+} from "./icons";
 
-interface Fila {
-  icono: string;
-  texto: string;
-  duracion: number;
-  distancia?: string;
-  linea?: string;
-  color?: string;
+type IconCmp = (p: { className?: string }) => React.ReactElement;
+
+const ICONO_MANIOBRA: Record<Maniobra, IconCmp> = {
+  salida: IconSalida,
+  llegada: IconLlegada,
+  recto: IconRecto,
+  derecha: IconDerecha,
+  izquierda: IconIzquierda,
+  "leve-derecha": IconLeveDerecha,
+  "leve-izquierda": IconLeveIzquierda,
+  vuelta: IconVuelta,
+  rotonda: IconRotonda,
+};
+
+const ICONO_MEDIO: Record<NonNullable<PasoTransporte["medio"]>, IconCmp> = {
+  subte: IconSubte,
+  premetro: IconSubte,
+  tren: IconTren,
+  colectivo: IconColectivo,
+};
+
+/* ---------------- Por calle ---------------- */
+
+function PasosCalle({ steps }: { steps: WalkStep[] }) {
+  const lista = instrucciones(steps);
+  if (!lista.length) return <SinIndicaciones />;
+  return (
+    <ol className="flex flex-col gap-2.5">
+      {lista.map((p, i) => {
+        const Icon = ICONO_MANIOBRA[p.maniobra];
+        const extremo = p.maniobra === "salida" || p.maniobra === "llegada";
+        return (
+          <li key={i} className="flex items-start gap-2.5">
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                extremo ? "bg-accent/15 text-accent" : "bg-panel text-ink"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+            </span>
+            <span className="pt-0.5 text-xs leading-snug text-ink">{p.texto}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
-function dirFromBearing(bearing: number): string {
-  const dirs = ["norte", "noreste", "este", "sudeste", "sur", "suroeste", "oeste", "noroeste"];
-  return dirs[Math.round(bearing / 45) % 8];
+/* ---------------- Transporte público ---------------- */
+
+function Chip({ label, color }: { label: string; color: string }) {
+  return (
+    <span
+      className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded px-1 text-[11px] font-bold leading-none text-black"
+      style={{ background: color }}
+    >
+      {label}
+    </span>
+  );
 }
 
-function maneuverIcon(type: string, modifier?: string): string {
-  if (type === "depart") return "▶";
-  if (type === "arrive") return "📍";
-  if (modifier === "left" || modifier === "sharp left") return "↰";
-  if (modifier === "slight left") return "↖";
-  if (modifier === "right" || modifier === "sharp right") return "↱";
-  if (modifier === "slight right") return "↗";
-  return "↑";
+/** Resumen de tramos: 🚶 8 min › [D] 20 min › 🚶 1 min */
+function Tramos({ pasos }: { pasos: PasoTransporte[] }) {
+  const tramos = pasos.filter((p) => p.tipo === "caminar" || p.tipo === "subir");
+  if (!tramos.length) return null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+      {tramos.map((p, i) => {
+        const Medio = p.medio ? ICONO_MEDIO[p.medio] : null;
+        return (
+          <span key={i} className="flex items-center gap-1">
+            {i > 0 && <span aria-hidden="true">›</span>}
+            <span className="flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5">
+              {p.tipo === "caminar" ? (
+                <IconPie className="h-3.5 w-3.5" />
+              ) : (
+                <>
+                  {Medio && <Medio className="h-3.5 w-3.5" />}
+                  {p.linea && p.color && <Chip label={p.linea} color={p.color} />}
+                </>
+              )}
+              <span className="font-semibold text-ink">{formatMinutos(p.duracion)}</span>
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
 }
 
-function textoStep(maneuver: string, modifier?: string, name?: string, bearing?: number): string {
-  const calle = name || "";
-  switch (maneuver) {
-    case "depart": {
-      const dir = bearing !== undefined ? ` hacia el ${dirFromBearing(bearing)}` : "";
-      return `Diríjase${dir}${calle ? ` por ${calle}` : ""}`;
-    }
-    case "arrive":
-      return "Llegar al destino";
-    case "roundabout":
-    case "rotary":
-      return `Ingresar a la rotonda${calle ? ` — ${calle}` : ""}`;
-  }
-  const mod = modifier ?? "";
-  if (mod === "sharp left" || mod === "left") return `Gire a la izquierda${calle ? ` hacia ${calle}` : ""}`;
-  if (mod === "slight left") return `Gire levemente a la izquierda${calle ? ` hacia ${calle}` : ""}`;
-  if (mod === "sharp right" || mod === "right") return `Gire a la derecha${calle ? ` hacia ${calle}` : ""}`;
-  if (mod === "slight right") return `Gire levemente a la derecha${calle ? ` hacia ${calle}` : ""}`;
-  if (mod === "uturn") return "Dar vuelta";
-  return calle ? `Continúe por ${calle}` : "Continuar";
+/** Color de la barra que une la subida con la bajada, arriba y abajo de cada paso. */
+function barrasDeViaje(pasos: PasoTransporte[]): { arriba: string | null; abajo: string | null }[] {
+  let enViaje: string | null = null;
+  return pasos.map((p) => {
+    const arriba = enViaje;
+    if (p.tipo === "subir" || p.tipo === "combinar") enViaje = p.color ?? "#8b91a3";
+    if (p.tipo === "bajar") enViaje = null;
+    return { arriba, abajo: enViaje };
+  });
 }
 
-function distStr(m: number): string {
-  if (m < 50) return "";
-  if (m < 1000) return `${Math.round(m)} m`;
-  return `${(m / 1000).toFixed(2).replace(/\.?0+$/, "")} km`;
+function PasosTransporte({ pasos }: { pasos: PasoTransporte[] }) {
+  if (!pasos.length) return <SinIndicaciones />;
+  const barras = barrasDeViaje(pasos);
+  return (
+    <>
+      <Tramos pasos={pasos} />
+      <ol className="flex flex-col">
+        {pasos.map((p, i) => {
+          const color = p.color ?? "#8b91a3";
+          const { arriba: barraArriba, abajo: barraAbajo } = barras[i];
+          const Medio = p.medio ? ICONO_MEDIO[p.medio] : null;
+
+          let icono: React.ReactNode;
+          if (p.tipo === "subir" && p.linea && p.color) icono = <Chip label={p.linea} color={p.color} />;
+          else if (p.tipo === "subir" && Medio) icono = <Medio className="h-4 w-4" />;
+          else if (p.tipo === "bajar")
+            icono = <span className="h-3 w-3 rounded-full border-[3px] bg-white" style={{ borderColor: color }} />;
+          else if (p.tipo === "combinar")
+            icono = (
+              <span style={{ color }}>
+                <IconCombinar className="h-4 w-4" />
+              </span>
+            );
+          else icono = <IconPie className="h-4 w-4 text-muted" />;
+
+          return (
+            <li key={i} className="relative flex gap-2.5 pb-2.5 last:pb-0">
+              {/* Barra de color entre la subida y la bajada */}
+              {barraArriba && (
+                <span className="absolute left-[11px] top-0 h-3 w-[3px]" style={{ background: barraArriba }} />
+              )}
+              {barraAbajo && (
+                <span className="absolute bottom-0 left-[11px] top-3 w-[3px]" style={{ background: barraAbajo }} />
+              )}
+              <span className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-panel-soft">
+                {icono}
+              </span>
+              <span className="min-w-0 flex-1 pt-0.5">
+                <span
+                  className={`block text-xs leading-snug ${
+                    p.tipo === "subir" || p.tipo === "combinar" ? "font-semibold text-ink" : "text-ink"
+                  }`}
+                >
+                  {p.texto}
+                </span>
+              </span>
+              {p.duracion > 0 && (
+                <span className="shrink-0 pt-0.5 text-[11px] font-semibold text-muted">{formatMinutos(p.duracion)}</span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
 }
 
-function filasCalle(steps: WalkStep[]): Fila[] {
-  return steps
-    .filter((s) => s.distance > 1 || s.maneuver === "arrive")
-    .map((s) => ({
-      icono: maneuverIcon(s.maneuver, s.modifier),
-      texto: textoStep(s.maneuver, s.modifier, s.name, s.bearing),
-      duracion: Math.round(s.duration / 60),
-      distancia: distStr(s.distance),
-    }));
+function SinIndicaciones() {
+  return <p className="text-xs text-muted">No hay indicaciones para este recorrido.</p>;
 }
 
 export default function StepList({
@@ -70,39 +186,6 @@ export default function StepList({
   calle?: WalkStep[];
   transporte?: PasoTransporte[];
 }) {
-  const filas: Fila[] = calle ? filasCalle(calle) : (transporte ?? []);
-  if (!filas.length) {
-    return <p className="text-xs text-muted">No hay indicaciones para este recorrido.</p>;
-  }
-  return (
-    <ol className="flex flex-col gap-2">
-      {filas.map((p, i) => (
-        <li key={i} className="flex items-start gap-2">
-          {p.linea && p.color ? (
-            <span
-              className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-0.5 text-[10px] font-bold text-black"
-              style={{ background: p.color }}
-            >
-              {p.linea}
-            </span>
-          ) : p.color ? (
-            <span
-              className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] leading-none"
-              style={{ background: `${p.color}55` }}
-            >
-              {p.icono}
-            </span>
-          ) : (
-            <span className="mt-0.5 shrink-0 text-sm leading-none text-muted">{p.icono}</span>
-          )}
-          <span className="flex-1 text-xs leading-snug text-ink">{p.texto}</span>
-          {p.distancia ? (
-            <span className="shrink-0 text-[10px] font-semibold text-muted">{p.distancia}</span>
-          ) : p.duracion > 0 ? (
-            <span className="shrink-0 text-[10px] font-semibold text-muted">{p.duracion} min</span>
-          ) : null}
-        </li>
-      ))}
-    </ol>
-  );
+  if (calle) return <PasosCalle steps={calle} />;
+  return <PasosTransporte pasos={transporte ?? []} />;
 }

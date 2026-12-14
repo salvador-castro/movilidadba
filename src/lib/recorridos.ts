@@ -106,6 +106,7 @@ export async function detalle(
   cfg: RecorridoCfg,
   text: {
     icono: string;
+    medio: "tren" | "colectivo";
     color: string;
     /** "la parada de" / "la estación" */
     lugar: string;
@@ -123,16 +124,28 @@ export async function detalle(
   const walkB = walkOut?.min ?? p.walkB;
 
   const steps: Paso[] = [
-    { icono: "🚶", texto: `Caminar ${walkA} min hasta ${text.lugar} ${text.subida}`, duracion: walkA },
+    { icono: "🚶", tipo: "caminar", texto: `Caminá ${walkA} min hasta ${text.lugar} ${text.subida}`, duracion: walkA },
     {
       icono: text.icono,
+      tipo: "subir",
+      medio: text.medio,
+      parada: text.subida,
       texto: text.tomar,
       duracion: p.rideMin + cfg.waitMin,
       linea: text.linea,
       color: text.color,
     },
-    { icono: "⬇️", texto: `Bajarse en ${text.bajada}`, duracion: 0, color: text.color },
-    { icono: "🚶", texto: `Caminar ${walkB} min hasta el destino`, duracion: walkB },
+    {
+      icono: "⬇️",
+      tipo: "bajar",
+      medio: text.medio,
+      parada: text.bajada,
+      linea: text.linea,
+      texto: `Bajá en ${text.bajada}`,
+      duracion: 0,
+      color: text.color,
+    },
+    { icono: "🚶", tipo: "caminar", texto: `Caminá ${walkB} min hasta el destino`, duracion: walkB },
   ];
 
   return {

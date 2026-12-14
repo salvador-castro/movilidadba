@@ -39,11 +39,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ...(await detalle(best, origin, dest, CFG, {
         icono: "🚆",
+        medio: "tren",
         color,
+        linea: best.r.linea,
         lugar: "la estación",
         subida,
         bajada,
-        tomar: `Tomar el ${best.r.linea} en ${subida} dirección ${best.r.destino}`,
+        tomar: `Tomá el tren ${best.r.linea} en ${subida}, dirección ${best.r.destino.split("→").pop()?.trim() || best.r.destino}`,
       })),
       linea: best.r.linea,
       color,

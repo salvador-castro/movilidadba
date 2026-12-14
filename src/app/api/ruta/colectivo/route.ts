@@ -64,11 +64,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         await detalle(plan, origin, dest, CFG, {
           icono: "🚌",
+          medio: "colectivo",
           color: BUS_COLOR,
           lugar: "la parada de",
           subida: nombreParada(plan.r.paradas[plan.board][2]),
           bajada: nombreParada(plan.r.paradas[plan.alight][2]),
-          tomar: `Tomar el ${plan.r.linea}${ramal ? ` (${ramal})` : ""} ${destino(plan.r)}`,
+          tomar: `Tomá el ${plan.r.linea}${ramal ? ` (${ramal})` : ""} ${destino(plan.r)}`,
           linea: plan.r.linea,
         }),
       );

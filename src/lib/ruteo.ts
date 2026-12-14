@@ -102,10 +102,18 @@ export async function footRoute(
   }
 }
 
+export type TipoPaso = "caminar" | "subir" | "bajar" | "combinar";
+export type Medio = "subte" | "premetro" | "tren" | "colectivo";
+
 export interface Paso {
+  /** Emoji heredado; la UI usa tipo y medio para elegir un ícono SVG */
   icono: string;
   texto: string;
   duracion: number;
+  tipo?: TipoPaso;
+  medio?: Medio;
+  /** Estación o parada donde se sube, baja o combina */
+  parada?: string;
   /** Line label shown as a colored badge (subte letter or bus number) */
   linea?: string;
   color?: string;
